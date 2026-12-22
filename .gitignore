@@ -1,0 +1,6 @@
+.work/
+.venv/
+__pycache__/
+.pytest_cache/
+results-quick/
+*.pt

@@ -1,0 +1,271 @@
+// Command quorum-trace runs quorum's deterministic simulator under a seeded
+// schedule of normal trouble (loss, delay, partitions, restarts) and, for some
+// runs, one injected fault. It writes one JSON trace per line. It does not
+// change quorum's Raft code: faults are applied to restarts and to messages.
+package main
+
+import (
+	"bufio"
+	"compress/gzip"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"hash/crc32"
+	"math/rand"
+	"os"
+
+	"github.com/martin-k-m/quorum/internal/raft"
+	"github.com/martin-k-m/quorum/internal/testsim"
+)
+
+const (
+	nodes         = 5
+	electionTick  = 10
+	heartbeatTick = 3
+)
+
+// kinds is indexed by seed%8, so every block of seeds is half healthy.
+var kinds = [8]string{"healthy", "healthy", "healthy", "healthy", "amnesia", "lost_tail", "false_ack", "corrupt_entry"}
+
+// Tick is what an outside observer saw during one tick.
+type Tick struct {
+	// per node: role, term, vote, commit, last index, up, restarted
+	N [][7]uint64 `json:"n"`
+	// newly committed: node, index, term, checksum
+	C [][4]uint64 `json:"c"`
+	// delivered: type, from, to, term, log index, log term, commit, match, reject,
+	// entries, and the receiver's log length just before delivery
+	M [][11]uint64 `json:"m"`
+}
+
+// Trace is one run. Only Ticks may be used as model input.
+type Trace struct {
+	Seed      int64  `json:"seed"`
+	Kind      string `json:"kind"`
+	Fired     bool   `json:"fired"`      // the fault changed something
+	FaultTick int    `json:"fault_tick"` // first tick it did, or -1
+	Ticks     []Tick `json:"ticks"`
+}
+
+type restart struct {
+	at, down int
+	node     uint64
+	toLeader bool
+}
+
+type partition struct {
+	from, to int
+	side     []uint64
+}
+
+func b2u(b bool) uint64 {
+	if b {
+		return 1
+	}
+	return 0
+}
+
+func leader(net *testsim.Network) uint64 {
+	var best, term uint64
+	for id := uint64(1); id <= nodes; id++ {
+		n := net.Nodes[id]
+		if n.Role() == raft.Leader && n.Term() >= term {
+			best, term = id, n.Term()
+		}
+	}
+	return best
+}
+
+func run(seed int64, kind string, ticks int) Trace {
+	// Two generators: the schedule is drawn the same way whatever the kind, so
+	// a faulty run and a healthy run of one seed match until the fault acts.
+	sched := rand.New(rand.NewSource(seed*7919 + 1))
+	fault := rand.New(rand.NewSource(seed*104729 + 2))
+
+	ids := []uint64{1, 2, 3, 4, 5}
+	net := testsim.New(seed, electionTick, heartbeatTick, ids...)
+	net.DropRate = sched.Float64() * 0.10
+	net.DuplicateRate = sched.Float64() * 0.05
+	net.MaxDelay = sched.Intn(3)
+
+	restarts := make([]restart, 1+sched.Intn(3))
+	for i := range restarts {
+		restarts[i] = restart{
+			at:       60 + i*90 + sched.Intn(60),
+			down:     sched.Intn(25),
+			node:     ids[sched.Intn(nodes)],
+			toLeader: sched.Intn(2) == 0,
+		}
+	}
+	var parts []partition
+	for i, k := 0, sched.Intn(3); i < k; i++ {
+		from := 40 + sched.Intn(ticks-120)
+		perm := sched.Perm(nodes)
+		parts = append(parts, partition{from, from + 25 + sched.Intn(50),
+			[]uint64{ids[perm[0]], ids[perm[1]]}})
+	}
+	first := ids[sched.Intn(nodes)]
+
+	bad := fault.Intn(len(restarts))        // which restart loses state
+	lose := 1 + fault.Intn(8)               // entries lost by lost_tail
+	victim := ids[fault.Intn(nodes)]        // the lying or corrupted node
+	from := 60 + fault.Intn(ticks-180)      // message fault window
+	until := from + 60 + fault.Intn(100)    //
+
+	tr := Trace{Seed: seed, Kind: kind, FaultTick: -1}
+	fired := func(t int) {
+		if !tr.Fired {
+			tr.Fired, tr.FaultTick = true, t
+		}
+	}
+
+	down := map[uint64]int{} // node -> tick it restarts
+	var seen [nodes + 1]uint64
+	net.Campaign(first)
+
+	for t := 0; t < ticks; t++ {
+		var restarted [nodes + 1]bool
+		for i := range restarts {
+			r := &restarts[i]
+			if t == r.at {
+				if r.toLeader {
+					if l := leader(net); l != 0 {
+						r.node = l
+					}
+				}
+				down[r.node] = t + r.down
+			}
+			if back, ok := down[r.node]; ok && t == back && t >= r.at {
+				delete(down, r.node)
+				restarted[r.node] = true
+				seen[r.node] = 0
+				old := net.Nodes[r.node]
+				term, vote := old.Term(), old.VotedFor()
+				entries := append([]raft.Entry(nil), old.Entries()[1:]...)
+				fresh := raft.New(raft.Config{ID: r.node, Peers: ids,
+					ElectionTick: electionTick, HeartbeatTick: heartbeatTick})
+				if i == bad && kind == "amnesia" {
+					if term > 0 {
+						fired(t)
+					}
+				} else {
+					if i == bad && kind == "lost_tail" && len(entries) > 0 {
+						entries = entries[:max(0, len(entries)-lose)]
+						fired(t)
+					}
+					fresh.Restore(term, vote, entries)
+				}
+				net.Nodes[r.node] = fresh
+			}
+		}
+
+		// Links are rebuilt each tick from the nodes that are down and the
+		// partitions that are open.
+		net.Heal()
+		for _, p := range parts {
+			if t >= p.from && t < p.to {
+				for _, a := range p.side {
+					for _, b := range ids {
+						if b != p.side[0] && b != p.side[1] {
+							net.Cut(a, b)
+						}
+					}
+				}
+			}
+		}
+		for a := range down {
+			for _, b := range ids {
+				if a != b {
+					net.Cut(a, b)
+				}
+			}
+		}
+
+		if sched.Float64() < 0.35 {
+			if l := leader(net); l != 0 {
+				net.Propose(l, fmt.Sprintf("k%d=%d", sched.Intn(16), t))
+			}
+		}
+
+		tk := Tick{C: [][4]uint64{}, M: [][11]uint64{}}
+		net.AdvanceTapped(func(m *raft.Message) {
+			inWindow := t >= from && t < until
+			if inWindow && kind == "false_ack" && m.Type == raft.MsgAppResp && m.From == victim && !m.Reject {
+				// Claim more entries than it has, up to what the leader has.
+				lie := min(m.Match+1+uint64(fault.Intn(4)), net.Nodes[m.To].LastIndex())
+				if lie > m.Match && lie > net.Nodes[victim].LastIndex() {
+					m.Match = lie
+					fired(t)
+				}
+			}
+			if inWindow && kind == "corrupt_entry" && m.Type == raft.MsgApp && m.To == victim && fault.Float64() < 0.3 {
+				for i := range m.Entries {
+					if len(m.Entries[i].Data) > 0 {
+						// Copy first: duplicated messages share these slices.
+						es := append([]raft.Entry(nil), m.Entries...)
+						d := append([]byte(nil), es[i].Data...)
+						d[0] ^= 1
+						es[i].Data = d
+						m.Entries = es
+						if es[i].Index > net.Nodes[victim].LastIndex() {
+							fired(t)
+						}
+						break
+					}
+				}
+			}
+			tk.M = append(tk.M, [11]uint64{uint64(m.Type), m.From, m.To, m.Term, m.LogIndex,
+				m.LogTerm, m.Commit, m.Match, b2u(m.Reject), uint64(len(m.Entries)),
+				net.Nodes[m.To].LastIndex()})
+		})
+
+		for _, id := range ids {
+			n := net.Nodes[id]
+			_, isDown := down[id]
+			tk.N = append(tk.N, [7]uint64{uint64(n.Role()), n.Term(), n.VotedFor(),
+				n.Committed(), n.LastIndex(), b2u(!isDown), b2u(restarted[id])})
+			// With a fault, commit can pass the end of a truncated log.
+			top := min(n.Committed(), n.LastIndex())
+			for _, e := range n.CommittedEntries(seen[id]) {
+				if e.Index > top {
+					break
+				}
+				tk.C = append(tk.C, [4]uint64{id, e.Index, e.Term, uint64(crc32.ChecksumIEEE(e.Data))})
+			}
+			seen[id] = max(seen[id], top)
+		}
+		tr.Ticks = append(tr.Ticks, tk)
+	}
+	return tr
+}
+
+func main() {
+	start := flag.Int64("start", 0, "first seed")
+	n := flag.Int64("n", 8, "number of seeds")
+	ticks := flag.Int("ticks", 400, "ticks per run")
+	out := flag.String("out", "traces.jsonl.gz", "output file")
+	healthy := flag.Bool("healthy", false, "same schedules with no fault injected")
+	flag.Parse()
+
+	f, err := os.Create(*out)
+	if err != nil {
+		panic(err)
+	}
+	zw, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
+	w := bufio.NewWriter(zw)
+	enc := json.NewEncoder(w)
+	for s := *start; s < *start+*n; s++ {
+		kind := kinds[s%8]
+		if *healthy {
+			kind = "healthy"
+		}
+		if err := enc.Encode(run(s, kind, *ticks)); err != nil {
+			panic(err)
+		}
+	}
+	for _, err := range []error{w.Flush(), zw.Close(), f.Close()} {
+		if err != nil {
+			panic(err)
+		}
+	}
+}

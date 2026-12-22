@@ -1,0 +1,48 @@
+package main
+
+import (
+	"reflect"
+	"testing"
+)
+
+func TestSameSeedSameTrace(t *testing.T) {
+	for seed := int64(0); seed < 16; seed++ {
+		a, b := run(seed, kinds[seed%8], 400), run(seed, kinds[seed%8], 400)
+		if !reflect.DeepEqual(a, b) {
+			t.Fatalf("seed %d is not reproducible", seed)
+		}
+	}
+}
+
+// A label must not be readable from anything but the fault's own effect.
+func TestFaultyRunMatchesHealthyRunUntilTheFaultActs(t *testing.T) {
+	for _, kind := range kinds[4:] {
+		fired := 0
+		for seed := int64(0); seed < 40; seed++ {
+			h, f := run(seed, "healthy", 400), run(seed, kind, 400)
+			end := len(f.Ticks)
+			if f.Fired {
+				fired++
+				end = f.FaultTick
+			}
+			if !reflect.DeepEqual(h.Ticks[:end], f.Ticks[:end]) {
+				t.Fatalf("%s seed %d differs before tick %d", kind, seed, end)
+			}
+		}
+		if fired < 10 {
+			t.Fatalf("%s fired in only %d of 40 runs", kind, fired)
+		}
+	}
+}
+
+func TestHealthyRunsMakeProgress(t *testing.T) {
+	for seed := int64(0); seed < 40; seed++ {
+		tr := run(seed, "healthy", 400)
+		if len(tr.Ticks[399].C) == 0 && tr.Ticks[399].N[0][3]+tr.Ticks[399].N[1][3]+tr.Ticks[399].N[2][3] == 0 {
+			t.Fatalf("seed %d committed nothing", seed)
+		}
+		if tr.Fired {
+			t.Fatalf("seed %d: healthy run marked as fired", seed)
+		}
+	}
+}

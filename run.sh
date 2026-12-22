@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# One command: get quorum, test the generator, make traces, test, train, report.
+#   ./run.sh           the full run behind results/ (4000 seeds)
+#   ./run.sh quick     a small run to watch it work (400 seeds, results-quick/)
+#   ./run.sh show 3006 look at one seed
+set -euo pipefail
+HERE=$(cd "$(dirname "$0")" && pwd)
+WORK="$HERE/.work"
+Q="$WORK/quorum"
+COMMIT=44be132
+MODE=${1:-full}
+
+mkdir -p "$WORK"
+[ -d "$Q/.git" ] || git clone --quiet https://github.com/martin-k-m/quorum "$Q"
+git -C "$Q" checkout --quiet "$COMMIT"
+mkdir -p "$Q/cmd/quorum-trace"
+cp "$HERE/gen/main.go" "$HERE/gen/main_test.go" "$Q/cmd/quorum-trace/"
+cp "$HERE/gen/zz_tap.go" "$HERE/gen/zz_tap_test.go" "$Q/internal/testsim/"
+(cd "$Q" && go build -o "$WORK/quorum-trace" ./cmd/quorum-trace)
+cd "$HERE"
+
+case "$MODE" in
+show)
+  SEED=${2:?usage: ./run.sh show SEED}
+  "$WORK/quorum-trace" -start "$SEED" -n 1 -out "$WORK/one.jsonl.gz"
+  MODEL=results/cnn.pt
+  [ -f "$MODEL" ] || MODEL=results-quick/cnn.pt
+  uv run --quiet python -m qa.show "$WORK/one.jsonl.gz" --model "$MODEL"
+  exit 0
+  ;;
+full) N=4000 OUT=results ARGS="" ;;
+quick) N=400 OUT=results-quick ARGS="--epochs 8 --seeds 1 --no-holdout" ;;
+*) echo "usage: ./run.sh [full|quick|show SEED]" >&2; exit 2 ;;
+esac
+
+(cd "$Q" && go test -count=1 ./cmd/quorum-trace ./internal/testsim)
+"$WORK/quorum-trace" -start 0 -n "$N" -out "$WORK/traces-$N.jsonl.gz"
+# The test seeds (the last quarter) again with no fault, as a control.
+"$WORK/quorum-trace" -healthy -start $((N * 3 / 4)) -n $((N / 4)) -out "$WORK/twins-$N.jsonl.gz"
+TRACES="$WORK/traces-$N.jsonl.gz" uv run pytest -q
+# shellcheck disable=SC2086
+uv run python -m qa.train --data "$WORK/traces-$N.jsonl.gz" --twins "$WORK/twins-$N.jsonl.gz" \
+  --out "$OUT" $ARGS

@@ -1,0 +1,115 @@
+import os
+
+import numpy as np
+import pytest
+import torch
+
+from qa.data import APP_RESP, FEATURES, featurize, read_traces, split_of
+from qa.metrics import auc, report, threshold_for
+from qa.model import Net
+from qa.rules import violations
+
+
+def node(role=0, term=1, vote=1, commit=0, last=0, up=1, restarted=0):
+    return [role, term, vote, commit, last, up, restarted]
+
+
+def tick(changes=None, c=(), m=()):
+    state = [node() for _ in range(5)]
+    for i, kw in (changes or {}).items():
+        state[i] = node(**kw)
+    return {"n": state, "c": list(c), "m": list(m)}
+
+
+def broken(*ticks):
+    return {rule for _, rule, _ in violations(list(ticks))}
+
+
+def test_quiet_trace_breaks_nothing():
+    assert broken(tick(), tick()) == set()
+
+
+@pytest.mark.parametrize(
+    "rule,ticks",
+    [
+        ("two_leaders_in_one_term", [tick({0: dict(role=2)}), tick({1: dict(role=2)})]),
+        ("term_went_back", [tick({0: dict(term=3)}), tick({0: dict(term=1)})]),
+        ("vote_changed_in_term", [tick({0: dict(vote=2)}), tick({0: dict(vote=3)})]),
+        ("commit_went_back", [tick({0: dict(commit=4, last=4)}), tick({0: dict(commit=2, last=4)})]),
+        ("log_shorter_after_restart", [tick({0: dict(last=4)}), tick({0: dict(last=2, restarted=1)})]),
+        ("committed_entries_disagree", [tick(c=[[1, 1, 1, 7]]), tick(c=[[2, 1, 1, 8]])]),
+        ("acked_entries_it_never_had", [tick(m=[[APP_RESP, 2, 1, 1, 0, 0, 0, 9, 0, 0, 0]])]),
+        ("leader_missing_committed_entries", [tick(c=[[1, 3, 1, 7]]), tick({1: dict(role=2, term=2)})]),
+    ],
+)
+def test_each_rule_fires(rule, ticks):
+    assert rule in broken(*ticks)
+
+
+def test_rejected_ack_is_not_a_lie():
+    assert broken(tick(m=[[APP_RESP, 2, 1, 1, 0, 0, 0, 9, 1, 0, 0]])) == set()
+
+
+def test_log_cut_back_within_a_tick_is_not_a_lie():
+    # node 2 held 9 entries when a later message arrived, then lost the tail
+    seen = [3, 1, 2, 1, 0, 0, 0, 0, 0, 0, 9]
+    ack = [APP_RESP, 2, 1, 1, 0, 0, 0, 9, 0, 0, 0]
+    assert broken(tick(m=[seen, ack])) == set()
+
+
+def test_ack_is_bounded_by_the_log_of_that_term():
+    # node 2 had 9 entries in term 1, then 3 in term 2, and claims 6 in term 2
+    before = tick({1: dict(last=9)})
+    after = tick({1: dict(term=2, last=3)}, m=[[APP_RESP, 2, 1, 2, 0, 0, 0, 6, 0, 0, 0]])
+    after2 = tick({1: dict(term=2, last=3)}, m=after["m"])
+    assert "acked_entries_it_never_had" in broken(before, after, after2)
+
+
+def test_lost_tail_is_seen_even_if_entries_arrive_the_same_tick():
+    refill = [3, 1, 2, 1, 0, 0, 0, 0, 0, 0, 2]  # it had 2 entries when the next message came
+    assert "log_shorter_after_restart" in broken(
+        tick({1: dict(last=4)}), tick({1: dict(last=4, restarted=1)}, m=[refill]))
+
+
+def test_features_shape_and_checksum_flag():
+    x = featurize([tick(c=[[1, 1, 1, 7]]), tick(c=[[2, 1, 1, 8]])])
+    assert x.shape == (5, len(FEATURES), 2)
+    flag = FEATURES.index("checksum_mismatch")
+    assert x[1, flag, 1] == 1 and x[:, flag].sum() == 1
+
+
+def test_splits_are_disjoint_ordered_and_sized():
+    names = [split_of(s, 4000) for s in range(4000)]
+    assert [names.count(n) for n in ("train", "val", "test")] == [2400, 600, 1000]
+    assert names == sorted(names, key=("train", "val", "test").index)
+
+
+def test_model_ignores_node_order():
+    torch.manual_seed(0)
+    net = Net(len(FEATURES))
+    x = torch.rand(2, 5, len(FEATURES), 40)
+    assert torch.allclose(net(x), net(x[:, [4, 2, 0, 1, 3]]), atol=1e-5)
+
+
+def test_metrics():
+    y = np.array([0, 0, 0, 0, 1, 1])
+    score = np.array([0.1, 0.2, 0.3, 0.9, 0.8, 0.95])
+    assert auc(y, score) == pytest.approx(7 / 8)
+    cut = threshold_for(y, score, 0.25)
+    assert (score[y == 0] >= cut).mean() <= 0.25
+    kinds = np.array(["healthy"] * 4 + ["amnesia"] * 2)
+    got = report(y, score >= cut, kinds)
+    assert got["recall"] == 1 and got["false_alarm_rate"] == 0.25 and got["precision"] == pytest.approx(2 / 3)
+
+
+@pytest.mark.skipif("TRACES" not in os.environ, reason="run through run.sh to check real traces")
+def test_real_healthy_runs_break_no_rule_and_traces_are_unique():
+    seen, healthy = set(), 0
+    for trace in read_traces(os.environ["TRACES"]):
+        key = hash(str(trace["ticks"]))
+        assert key not in seen, "two seeds gave the same trace"
+        seen.add(key)
+        if trace["kind"] == "healthy":
+            healthy += 1
+            assert violations(trace["ticks"]) == [], trace["seed"]
+    assert healthy > 0
