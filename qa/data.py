@@ -20,15 +20,16 @@ FEATURES = (
 
 
 def split_of(seed: int, total: int) -> str:
-    """By seed range: 48% train, 12% validation, 20% unused, 20% test.
+    """By seed range. With 6000 runs: 0-2399 train, 2400-2999 validation,
+    3000-4999 unused, 5000-5999 test.
 
-    With 5000 runs the unused seeds are 3000 to 3999. An earlier version tested
-    on them and the rules were changed after that, so they are not used again."""
-    if seed < total * 48 // 100:
+    The unused seeds were test sets of earlier versions. Changes were made after
+    looking at them, so they are not used to score again."""
+    if seed < total * 2 // 5:
         return "train"
-    if seed < total * 60 // 100:
+    if seed < total // 2:
         return "val"
-    if seed < total * 80 // 100:
+    if seed < total * 5 // 6:
         return "unused"
     return "test"
 

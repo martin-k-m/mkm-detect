@@ -16,6 +16,10 @@ class Net(nn.Module):
 
     def __init__(self, features: int, width: int = 32):
         super().__init__()
+        # Set from the training runs. Without this a rare 0/1 flag is tiny next to busy
+        # counts, and some trainings never learned it.
+        self.register_buffer("mean", torch.zeros(1, 1, features, 1))
+        self.register_buffer("std", torch.ones(1, 1, features, 1))
         self.body = nn.Sequential(
             nn.Conv1d(features, width, 5, padding=2), nn.ReLU(),
             nn.Conv1d(width, width, 5, padding=4, dilation=2), nn.ReLU(),
@@ -25,6 +29,7 @@ class Net(nn.Module):
 
     def forward(self, x):  # [batch, nodes, features, time]
         b, n, f, t = x.shape
+        x = (x - self.mean) / self.std
         h = self.body(x.reshape(b * n, f, t)).reshape(b, n, -1, t)
         pooled = torch.cat([h.amax(dim=(1, 3)), h.mean(dim=(1, 3))], dim=1)
         return self.head(pooled).squeeze(1)
@@ -36,10 +41,13 @@ def scores(net, x, batch=128) -> np.ndarray:
         return torch.cat([net(x[i : i + batch]) for i in range(0, len(x), batch)]).numpy()
 
 
-def train_cnn(x, y, xv, yv, seed=0, epochs=30, log=print):
+def train_cnn(x, y, xv, yv, seed=0, epochs=30, log=print, standardise=True):
     """Keep the epoch with the best validation AUC. Test data is never passed in."""
     torch.manual_seed(seed)
     net = Net(x.shape[2])
+    if standardise:  # mean and spread of each input, from the training runs only
+        net.mean.copy_(x.mean(dim=(0, 1, 3), keepdim=True))
+        net.std.copy_(x.std(dim=(0, 1, 3), keepdim=True) + 1e-3)
     opt = torch.optim.AdamW(net.parameters(), lr=3e-3, weight_decay=0.01)
     sched = torch.optim.lr_scheduler.CosineAnnealingLR(opt, epochs)
     target = torch.from_numpy(y).float()

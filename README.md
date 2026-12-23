@@ -6,53 +6,78 @@ Built with Claude Code under Martin Muskov's direction.
 
 ## Result in one paragraph
 
-**The rules win, and they are what I would ship.** Reading replies as they are sent, they catch all 426 faulty test runs with no false alarms. That perfect score is built into the simulator: a reply leaves at the end of a tick and the sender's log is read at that same moment. Read one tick later, they catch 92.0%. With delivered messages only they catch 90.4%. The CNN catches 75.6% with 5 false alarms per 100 healthy runs, and on this version its training is unstable (59% to 85% across three training seeds).
+**The rules win, and they are what I would ship.** From delivered messages they catch 90.6% of faulty runs with no false alarms. Reading replies as they are sent, they catch all of them, though that perfect score is built into the simulator. The CNN catches 88.3% with about 5 false alarms per 100 healthy runs (82.9% to 92.2% over six trainings). Before its inputs were scaled, one training in six failed badly and the average was 79.8%.
 
-Runs: 5000 generated, 360 dropped (fault changed nothing), 925 on unused seeds. Train 2231, validation 558, test 926 runs (426 faulty).
+Runs: 6000 generated, 426 dropped (fault changed nothing), 1851 on unused seeds. Train 2231, validation 558, test 934 runs (434 faulty).
 
 | detector | AUC | faults caught | false alarms | precision | amnesia | lost_tail | false_ack | corrupt_entry | strict: caught | strict: false alarms |
 |---|---|---|---|---|---|---|---|---|---|---|
-| rules | 0.952 | 0.904 | 0.000 | 1.000 | 1.000 | 1.000 | 0.487 | 1.000 | 0.904 | 0.000 |
+| rules | 0.953 | 0.906 | 0.000 | 1.000 | 1.000 | 1.000 | 0.481 | 1.000 | 0.906 | 0.000 |
 | rules_with_sent_messages | 1.000 | 1.000 | 0.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 1.000 | 0.000 |
-| rules_with_sent_log_read_late | 0.960 | 0.920 | 0.000 | 1.000 | 1.000 | 1.000 | 0.575 | 1.000 | 0.920 | 0.000 |
-| logreg | 0.946 | 0.850 | 0.042 | 0.945 | 1.000 | 0.928 | 0.312 | 1.000 | 0.366 | 0.000 |
-| cnn | 0.887 | 0.756 | 0.049 | 0.930 | 1.000 | 0.989 | 0.113 | 0.670 | 0.727 | 0.001 |
+| rules_with_sent_log_read_late | 0.962 | 0.924 | 0.000 | 1.000 | 1.000 | 1.000 | 0.582 | 1.000 | 0.924 | 0.000 |
+| logreg | 0.922 | 0.813 | 0.078 | 0.901 | 1.000 | 0.888 | 0.152 | 1.000 | 0.387 | 0.002 |
+| cnn | 0.945 | 0.883 | 0.049 | 0.940 | 1.000 | 0.991 | 0.371 | 1.000 | 0.858 | 0.005 |
 
 "Strict" means the threshold lets no healthy validation run through. Caught per fault at that setting:
 
 | detector | amnesia | lost_tail | false_ack | corrupt_entry |
 |---|---|---|---|---|
-| rules | 1.000 | 1.000 | 0.487 | 1.000 |
+| rules | 1.000 | 1.000 | 0.481 | 1.000 |
 | rules_with_sent_messages | 1.000 | 1.000 | 1.000 | 1.000 |
-| rules_with_sent_log_read_late | 1.000 | 1.000 | 0.575 | 1.000 |
-| logreg | 0.920 | 0.064 | 0.000 | 0.344 |
-| cnn | 1.000 | 0.965 | 0.000 | 0.667 |
+| rules_with_sent_log_read_late | 1.000 | 1.000 | 0.582 | 1.000 |
+| logreg | 0.872 | 0.064 | 0.000 | 0.486 |
+| cnn | 1.000 | 0.976 | 0.257 | 1.000 |
 
 Faults caught when that kind was left out of training and validation, with the false alarm rate in brackets:
 
 | detector | amnesia | lost_tail | false_ack | corrupt_entry |
 |---|---|---|---|---|
-| rules | 1.000 (0.000) | 1.000 (0.000) | 0.487 (0.000) | 1.000 (0.000) |
+| rules | 1.000 (0.000) | 1.000 (0.000) | 0.481 (0.000) | 1.000 (0.000) |
 | rules_with_sent_messages | 1.000 (0.000) | 1.000 (0.000) | 1.000 (0.000) | 1.000 (0.000) |
-| rules_with_sent_log_read_late | 1.000 (0.000) | 1.000 (0.000) | 0.575 (0.000) | 1.000 (0.000) |
-| logreg | 1.000 (0.040) | 0.472 (0.050) | 0.062 (0.058) | 0.854 (0.046) |
-| cnn | 0.459 (0.041) | 0.448 (0.063) | 0.033 (0.036) | 0.028 (0.040) |
+| rules_with_sent_log_read_late | 1.000 (0.000) | 1.000 (0.000) | 0.582 (0.000) | 1.000 (0.000) |
+| logreg | 1.000 (0.074) | 0.312 (0.080) | 0.063 (0.096) | 0.886 (0.084) |
+| cnn | 1.000 (0.035) | 0.701 (0.051) | 0.042 (0.069) | 0.419 (0.062) |
 
 The rules rows are the same as above because rules are not trained. They were written knowing all four faults.
 
+## Why some trainings failed, and the fix
+
+In a failed training, 18 of the 32 filters in the network's last layer had stopped responding, and it never learned the corruption flag. In training runs that flag marks every corrupted run and no healthy one, but it is a 1 in very few places. Scaling each input by its mean and spread, taken from the training runs only, fixes it.
+
+The fix was chosen on validation runs, from five settings, before any new test seed was scored (`qa/diagnose.py`). The rule: every training must learn the corruption flag, then the best average.
+
+| setting, 6 trainings each, on validation | lowest AUC | mean AUC | worst share of corrupted runs caught |
+|---|---|---|---|
+| as before | 0.815 | 0.918 | 0.062 |
+| learning rate 1e-3 | 0.930 | 0.935 | 1.000 |
+| 60 epochs | 0.935 | 0.941 | 0.984 |
+| inputs scaled (chosen) | 0.918 | 0.946 | 1.000 |
+| batch norm | 0.930 | 0.944 | 0.984 |
+
+The last three rows are close. With six trainings each, this does not show that scaling is better than batch norm.
+
+Before and after on the test seeds, six trainings each, at about 5 false alarms per 100 healthy runs:
+
+| | faulty runs caught, mean (worst to best) | corrupted runs caught, worst training | lying runs caught, worst to best |
+|---|---|---|---|
+| before | 79.8% (58.5 to 85.0) | 1.9% | 5% to 18% |
+| after | 88.3% (82.9 to 92.2) | 100% | 6% to 57% |
+
+Lying acknowledgements are still erratic. Only about half of those runs ever show a claim above the log in delivered messages.
+
 ## Sent messages: what they add
 
-The question was whether recording replies as they are sent lets a rule catch more lying acknowledgements (false_ack, 80 runs in the test set).
+The question was whether recording replies as they are sent lets a rule catch more lying acknowledgements (false_ack, 79 runs in the test set).
 
-| rules read | caught, of 80 | false alarms |
+| rules read | caught, of 79 | false alarms |
 |---|---|---|
-| delivered messages only | 39 | none |
+| delivered messages only | 38 | none |
 | sent replies too, the log read one tick late | 46 | none |
-| sent replies too, the log read as they leave | 80 | none |
+| sent replies too, the log read as they leave | 79 | none |
 
-**80 of 80 is guaranteed, so it is not a result about detection.** A lie means "I have more than my log holds". The simulator reads that log at the instant the reply leaves, so the comparison cannot miss. A monitor whose reading is one tick late gains 7 runs, not 41. A real system would get close to 80 only if each node logged its log length together with each reply. That is not built here.
+**79 of 79 is guaranteed, so it is not a result about detection.** A lie means "I have more than my log holds". The simulator reads that log at the instant the reply leaves, so the comparison cannot miss. A monitor whose reading is one tick late gains 8 runs, not 41. A real system would get close only if each node logged its log length together with each reply. That is not built here.
 
-To record a lie as sent, the follower now makes it when it sends, not when the reply arrives. This is a different and harder fault than before: the claim has often come true by the time it lands. The delivered-only rules caught 80.6% of the earlier version and catch 48.7% of this one. 154 more runs are dropped, because no lie ever reached a leader. So the numbers here cannot be compared with the ones from before this change.
+To record a lie as sent, the follower makes it when it sends, not when the reply arrives. That is a harder fault: the claim has often come true by the time it lands. Numbers for it cannot be compared with those from before sent messages were recorded.
 
 ## What it does
 
@@ -67,42 +92,48 @@ To record a lie as sent, the follower now makes it when it sends, not when the r
 | corrupt_entry | for 60 to 159 ticks, some entries reach one follower with a changed byte. The run counts only once a changed entry is committed |
 
 - A monitor records, for each tick: every node's role, term, vote, commit and log length; the term and checksum of newly committed entries; every message as its node sends it; and every message as it is delivered, with the receiver's log length just before it arrived. That last number needs a probe inside the node.
-- Detectors: **rules** (Raft safety properties, `qa/rules.py`), **logistic regression** on each run's mean, max and min of 24 per-tick numbers, and a **1D CNN** of about 16,000 weights on the full timelines of the same numbers (`qa/model.py`). Only the rules read the sent messages.
+- Detectors: **rules** (Raft safety properties, `qa/rules.py`), **logistic regression** on each run's mean, max and min of 24 per-tick numbers, and a **1D CNN** of about 16,000 weights on the full timelines of the same numbers, scaled (`qa/model.py`). Only the rules read the sent messages.
 - Raft code is not changed. `run.sh` checks out quorum at commit `44be132` and copies in a trace command and one extra simulator method (`AdvanceTapped`) that can switch a node off and see each message as sent and as delivered. A test checks that it behaves like `Advance` when nothing is down or changed.
 
 ## Run it
 
-    ./run.sh            # tests, 5000 runs, training, results/ (about 20 minutes on 6 threads)
+    ./run.sh            # tests, 6000 runs, training, results/ (about 25 minutes on 6 threads)
     ./run.sh quick      # 400 runs, a smoke run; too small for the CNN to learn
     ./run.sh test       # Go and Python tests only, on 400 runs; CI runs this on every pull request
-    ./run.sh show 4046  # one run: here a lying follower that only the sent replies reveal
+    ./run.sh show 5086  # one run: here a lying follower that only the sent replies reveal
 
 Needs git, Go 1.24+ and [uv](https://docs.astral.sh/uv/). PyTorch is the CPU build. No GPU and no downloaded data.
 
 ## Keeping the numbers honest
 
-- Split by seed: 0 to 2399 train, 2400 to 2999 validation, 4000 to 4999 test. Thresholds and the best epoch come from validation only.
-- Seeds 3000 to 3999 are not used. An earlier version tested on them, and the rules were changed after looking.
-- The sent-reply rule was written before any result on seeds 4000 to 4999 was seen. The one-tick-late version was added afterwards, to test the perfect score.
+- Split by seed: 0 to 2399 train, 2400 to 2999 validation, 5000 to 5999 test. Thresholds and the best epoch come from validation only.
+- Seeds 3000 to 4999 are not used. Earlier versions tested on them, and changes were made after looking.
+- The detectors, the fix included, were frozen before seeds 5000 to 5999 were scored.
 - A test checks that healthy train and validation runs break no rule. Test runs are left out of that check, so the rules' false alarms there are measured.
 - Tests check that a faulty run is identical to the healthy run of the same seed until the fault first shows, and that a run marked faulty does differ.
-- Control: the faulty test seeds rerun without the fault. The rules flag none, logistic regression 5.6%, the CNN 4.6% (their false alarm rates on healthy test runs are 0%, 4.2% and 4.9%). So the detectors are not reacting to the seed or its schedule. This cannot show that the injected faults look like real ones.
+- Control: the faulty test seeds rerun without the fault. The rules flag none, logistic regression 5.8%, the CNN 5.3% (their false alarm rates on healthy test runs are 0%, 7.8% and 4.9%). So the detectors are not reacting to the seed or its schedule. This cannot show that the injected faults look like real ones.
 - The model's input function takes the trace only, never the label.
-- The CNN row is the mean of 3 training seeds. A second full run gave the same numbers.
 
-## What review changed
+## The headline, version by version
 
-Fresh reviewers (AI agents reading the code) found real problems. Nodes marked down kept running. A restart fault could hit the wrong restart, or two. Some runs labelled corrupted showed nothing. The rules used a number the model did not get. All are fixed, and the test moved to new seeds.
+Caught at the strict setting (no false alarms on validation). Earlier results can be rerun from the commit shown.
 
-Before the fixes the CNN caught 87.9% with no false alarms against 94.6% for the rules. After them, and before sent messages were recorded, it caught 96.5% (94.7% to 98.0%) against 95.4%. One simulator bug explains the change: a node marked down kept ticking and starting elections. In a one-off run that undid only that fix, the CNN fell back to 88.0%.
+| version | commit | test seeds | rules | CNN |
+|---|---|---|---|---|
+| first | `5da2701` | 3000 to 3999 | 94.6% | 87.9% |
+| review fixes | `b7ff084` | 4000 to 4999 | 95.4% | 96.5% |
+| sent messages, harder lie | `bffa192` | 4000 to 4999 | 90.4%, or 100% with sent replies | 72.7% |
+| inputs scaled | this one | 5000 to 5999 | 90.6%, or 100% with sent replies | 85.8% |
+
+The first version had a simulator bug: a node marked down kept ticking and starting elections. In a one-off run that undid only that fix, the CNN fell from 96.5% back to 88.0%.
 
 ## Limits
 
 - Simulated faults in a simulated network. Nothing here comes from a real cluster.
-- Faulty runs where the fault changed nothing (360 of 2500) are dropped.
+- Faulty runs where the fault changed nothing (426 of 3000) are dropped.
 - The rules and the model inputs were both designed knowing the four faults. "Left out of training" only means the fitted weights did not see it.
 - The CNN was not given the sent messages.
-- The CNN's training is unstable on this version, and I have not found why. My guess is that some lying runs look healthy in delivered messages while labelled faulty. The saved model that `show` uses is the first training seed, the weakest of the three.
-- The log length probe is inside information. Without it the CNN scored 89.8% on this version (84% to 97%), a spread that says more about the training than about the inputs. See `results/without-log-lengths/`. The rules were not tested without it.
+- The model that `show` uses is the first of the six trainings, which was the weakest.
+- The log length probe is inside information. Without it the CNN scored about the same (89.2%), see `results/without-log-lengths/`. The rules were not tested without it.
 - The strict setting hangs on the single highest-scoring healthy validation run, so it is noisy.
 - Network size, learning rate and epochs were set by hand, not searched.

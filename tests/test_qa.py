@@ -7,7 +7,7 @@ import torch
 
 from qa.data import APP_RESP, FEATURES, featurize, read_traces, split_of
 from qa.metrics import auc, report, threshold_for
-from qa.model import Net
+from qa.model import Net, train_cnn
 from qa.rules import violations
 
 
@@ -124,10 +124,21 @@ def test_receiver_log_length_features():
 
 
 def test_splits_are_disjoint_ordered_and_sized():
-    names = [split_of(s, 4000) for s in range(4000)]
+    names = [split_of(s, 6000) for s in range(6000)]
     order = ("train", "val", "unused", "test")
-    assert [names.count(n) for n in order] == [1920, 480, 800, 800]
+    assert [names.count(n) for n in order] == [2400, 600, 2000, 1000]
     assert names == sorted(names, key=order.index)
+
+
+def test_inputs_are_scaled_from_the_training_runs_only():
+    x, y = torch.rand(8, 5, len(FEATURES), 20), np.array([0, 1] * 4)
+    x[:, :, 0] *= 0.01  # a tiny input
+    net = train_cnn(x, y, x, y, epochs=1, log=lambda _: None)
+    scaled = (x - net.mean) / net.std
+    assert abs(float(scaled[:, :, 0].mean())) < 1e-3
+    assert net.std[0, 0, 0, 0] < net.std[0, 0, 1, 0]
+    plain = train_cnn(x, y, x, y, epochs=1, log=lambda _: None, standardise=False)
+    assert float(plain.mean.abs().sum()) == 0 and float(plain.std.min()) == 1
 
 
 def test_model_ignores_node_order():

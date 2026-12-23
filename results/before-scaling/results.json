@@ -1,0 +1,291 @@
+{
+  "runs_generated": 6000,
+  "runs_dropped_fault_did_nothing": 426,
+  "runs_on_unused_seeds": 1851,
+  "inputs_the_models_did_not_get": [],
+  "cnn_inputs_scaled": false,
+  "test_runs_by_kind": {
+    "healthy": 500,
+    "amnesia": 125,
+    "lost_tail": 125,
+    "false_ack": 79,
+    "corrupt_entry": 105
+  },
+  "split": {
+    "train": {
+      "runs": 2231,
+      "faulty": 1031
+    },
+    "val": {
+      "runs": 558,
+      "faulty": 258
+    },
+    "test": {
+      "runs": 934,
+      "faulty": 434
+    }
+  },
+  "detectors": {
+    "rules": {
+      "recall": 0.9055299539170507,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.4810126582278481,
+      "recall_lost_tail": 1.0,
+      "strict_recall": 0.9055299539170507,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.4810126582278481,
+      "strict_recall_lost_tail": 1.0,
+      "auc": 0.9527649769585254
+    },
+    "rules_with_sent_messages": {
+      "recall": 1.0,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 1.0,
+      "recall_lost_tail": 1.0,
+      "strict_recall": 1.0,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 1.0,
+      "strict_recall_lost_tail": 1.0,
+      "auc": 1.0
+    },
+    "rules_with_sent_log_read_late": {
+      "recall": 0.923963133640553,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.5822784810126582,
+      "recall_lost_tail": 1.0,
+      "strict_recall": 0.923963133640553,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.5822784810126582,
+      "strict_recall_lost_tail": 1.0,
+      "auc": 0.9619815668202765
+    },
+    "logreg": {
+      "recall": 0.8133640552995391,
+      "precision": 0.9005102040816326,
+      "false_alarm_rate": 0.078,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.1518987341772152,
+      "recall_lost_tail": 0.888,
+      "auc": 0.9215115207373272,
+      "strict_recall": 0.3870967741935484,
+      "strict_false_alarm_rate": 0.002,
+      "strict_recall_amnesia": 0.872,
+      "strict_recall_corrupt_entry": 0.4857142857142857,
+      "strict_recall_false_ack": 0.0,
+      "strict_recall_lost_tail": 0.064
+    },
+    "cnn": {
+      "recall": 0.7983870967741936,
+      "precision": 0.9300030872384347,
+      "false_alarm_rate": 0.05333333333333334,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 0.834920634920635,
+      "recall_false_ack": 0.11603375527426159,
+      "recall_lost_tail": 0.9973333333333333,
+      "auc": 0.9036797235023042,
+      "strict_recall": 0.7703533026113671,
+      "strict_false_alarm_rate": 0.0026666666666666666,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 0.8206349206349207,
+      "strict_recall_false_ack": 0.016877637130801686,
+      "strict_recall_lost_tail": 0.9746666666666667
+    }
+  },
+  "rules_fired_on_test": {
+    "rules": {
+      "healthy": [],
+      "amnesia": [
+        "committed_entries_disagree",
+        "committed_without_a_majority",
+        "leader_missing_committed_entries",
+        "log_shorter_after_restart",
+        "term_went_back",
+        "vote_changed_in_term"
+      ],
+      "lost_tail": [
+        "committed_entries_disagree",
+        "committed_without_a_majority",
+        "leader_missing_committed_entries",
+        "log_shorter_after_restart"
+      ],
+      "false_ack": [
+        "acked_entries_it_never_had",
+        "committed_without_a_majority"
+      ],
+      "corrupt_entry": [
+        "committed_entries_disagree"
+      ]
+    },
+    "rules_with_sent_messages": {
+      "healthy": [],
+      "amnesia": [
+        "committed_entries_disagree",
+        "committed_without_a_majority",
+        "leader_missing_committed_entries",
+        "log_shorter_after_restart",
+        "term_went_back",
+        "vote_changed_in_term"
+      ],
+      "lost_tail": [
+        "committed_entries_disagree",
+        "committed_without_a_majority",
+        "leader_missing_committed_entries",
+        "log_shorter_after_restart"
+      ],
+      "false_ack": [
+        "acked_entries_it_never_had",
+        "committed_without_a_majority",
+        "sent_ack_beyond_log"
+      ],
+      "corrupt_entry": [
+        "committed_entries_disagree"
+      ]
+    },
+    "rules_with_sent_log_read_late": {
+      "healthy": [],
+      "amnesia": [
+        "committed_entries_disagree",
+        "committed_without_a_majority",
+        "leader_missing_committed_entries",
+        "log_shorter_after_restart",
+        "term_went_back",
+        "vote_changed_in_term"
+      ],
+      "lost_tail": [
+        "committed_entries_disagree",
+        "committed_without_a_majority",
+        "leader_missing_committed_entries",
+        "log_shorter_after_restart"
+      ],
+      "false_ack": [
+        "acked_entries_it_never_had",
+        "committed_without_a_majority",
+        "sent_ack_beyond_log"
+      ],
+      "corrupt_entry": [
+        "committed_entries_disagree"
+      ]
+    }
+  },
+  "cnn_each_training_seed": [
+    {
+      "recall": 0.5852534562211982,
+      "precision": 0.951310861423221,
+      "false_alarm_rate": 0.026,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 0.01904761904761905,
+      "recall_false_ack": 0.05063291139240506,
+      "recall_lost_tail": 0.984,
+      "auc": 0.7747834101382488,
+      "strict_recall": 0.5645161290322581,
+      "strict_false_alarm_rate": 0.004,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 0.0,
+      "strict_recall_false_ack": 0.012658227848101266,
+      "strict_recall_lost_tail": 0.952
+    },
+    {
+      "recall": 0.8502304147465438,
+      "precision": 0.9437340153452686,
+      "false_alarm_rate": 0.044,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.17721518987341772,
+      "recall_lost_tail": 1.0,
+      "auc": 0.9341612903225807,
+      "strict_recall": 0.815668202764977,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.012658227848101266,
+      "strict_recall_lost_tail": 0.984
+    },
+    {
+      "recall": 0.8387096774193549,
+      "precision": 0.9238578680203046,
+      "false_alarm_rate": 0.06,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.11392405063291139,
+      "recall_lost_tail": 1.0,
+      "auc": 0.9294101382488479,
+      "strict_recall": 0.8110599078341014,
+      "strict_false_alarm_rate": 0.004,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.012658227848101266,
+      "strict_recall_lost_tail": 0.968
+    },
+    {
+      "recall": 0.8271889400921659,
+      "precision": 0.9422572178477691,
+      "false_alarm_rate": 0.044,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.05063291139240506,
+      "recall_lost_tail": 1.0,
+      "auc": 0.9127281105990783,
+      "strict_recall": 0.8087557603686636,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 0.9904761904761905,
+      "strict_recall_false_ack": 0.012658227848101266,
+      "strict_recall_lost_tail": 0.968
+    },
+    {
+      "recall": 0.8433179723502304,
+      "precision": 0.9081885856079405,
+      "false_alarm_rate": 0.074,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.13924050632911392,
+      "recall_lost_tail": 1.0,
+      "auc": 0.9352672811059908,
+      "strict_recall": 0.8225806451612904,
+      "strict_false_alarm_rate": 0.008,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.0379746835443038,
+      "strict_recall_lost_tail": 0.992
+    },
+    {
+      "recall": 0.8456221198156681,
+      "precision": 0.9106699751861043,
+      "false_alarm_rate": 0.072,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 0.9904761904761905,
+      "recall_false_ack": 0.16455696202531644,
+      "recall_lost_tail": 1.0,
+      "auc": 0.9357281105990783,
+      "strict_recall": 0.7995391705069125,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 0.9333333333333333,
+      "strict_recall_false_ack": 0.012658227848101266,
+      "strict_recall_lost_tail": 0.984
+    }
+  ],
+  "flagged_after_removing_the_fault": {
+    "rules": 0.0,
+    "rules_with_sent_messages": 0.0,
+    "rules_with_sent_log_read_late": 0.0,
+    "logreg": 0.0576036866359447,
+    "cnn": 0.04262672811059908
+  }
+}
