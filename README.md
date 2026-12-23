@@ -8,6 +8,10 @@ Built with Claude Code under Martin Muskov's direction.
 
 **The model is not clearly better than hand-written rules, and the rules are what I would ship.** With no false alarms, checks of Raft's safety properties catch 95.4% of faulty runs and the CNN catches 96.5% on average (94.7% to 98.0% over three training seeds). If 5 false alarms per 100 healthy runs are acceptable, the CNN catches 99.1%, with 4.9. Its real gain is on lying acknowledgements: 89.2% against 80.6% with no false alarms. On a kind of fault left out of training it often fails (6% of lying acknowledgements, 28% of lost log tails), and unlike a rule it cannot say what broke.
 
+![Share of faulty runs each detector catches, by kind of fault](docs/img/caught-by-fault.svg)
+
+Drawn by `python3 tools/chart.py` from `results/results.json`.
+
 Runs: 5000 generated, 206 dropped (fault changed nothing), 957 on unused seeds. Train 2303, validation 580, test 954 runs (454 faulty).
 
 | detector | AUC | faults caught | false alarms | precision | amnesia | lost_tail | false_ack | corrupt_entry | strict: caught | strict: false alarms |
