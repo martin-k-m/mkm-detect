@@ -82,6 +82,29 @@ func TestEveryDeliveredMessageWasSent(t *testing.T) {
 	}
 }
 
+// A lie that is lost on the way changes nothing, even if the follower later
+// says the same number honestly.
+func TestALieCountsOnlyWhenItArrives(t *testing.T) {
+	fired := 0
+	for seed := int64(0); seed < 400; seed++ {
+		f := run(seed, "false_ack", 400)
+		if !f.Fired {
+			continue
+		}
+		fired++
+		h := run(seed, "healthy", 400)
+		for i := range h.Ticks {
+			h.Ticks[i].S, f.Ticks[i].S = nil, nil
+		}
+		if reflect.DeepEqual(h.Ticks, f.Ticks) {
+			t.Fatalf("seed %d: marked as fired, but nothing that arrived differs", seed)
+		}
+	}
+	if fired < 40 {
+		t.Fatalf("only %d of 400 runs fired", fired)
+	}
+}
+
 func TestHealthyRunsMakeProgress(t *testing.T) {
 	for seed := int64(0); seed < 40; seed++ {
 		tr := run(seed, "healthy", 400)

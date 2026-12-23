@@ -68,10 +68,16 @@ def test_sent_replies_catch_a_lie_that_the_log_later_covers():
     assert violations(ticks, sent=True, late=1) == []
 
 
-def test_a_late_check_still_runs_on_the_last_tick():
+def test_a_late_check_is_not_made_after_the_run_ends():
     ack = [APP_RESP, 2, 1, 1, 0, 0, 0, 5, 0, 0]
-    got = violations([tick({1: dict(last=3)}, s=[ack])], sent=True, late=1)
-    assert (0, "sent_ack_beyond_log", 2) in got
+    assert violations([tick({1: dict(last=3)}, s=[ack])], sent=True, late=1) == []
+
+
+def test_a_leader_need_not_hold_what_a_later_term_committed():
+    # term 6 committed index 3; a delayed election then makes node 2 leader of term 5
+    later = {0: dict(role=2, term=6, commit=3, last=3)}
+    ticks = [tick(later, c=[[1, 3, 6, 7]]), tick(later | {1: dict(role=2, term=5, last=1)})]
+    assert "leader_missing_committed_entries" not in broken(*ticks)
 
 
 def test_honest_sent_reply_is_not_a_lie():
@@ -133,11 +139,11 @@ def test_splits_are_disjoint_ordered_and_sized():
 def test_inputs_are_scaled_from_the_training_runs_only():
     x, y = torch.rand(8, 5, len(FEATURES), 20), np.array([0, 1] * 4)
     x[:, :, 0] *= 0.01  # a tiny input
-    net = train_cnn(x, y, x, y, epochs=1, log=lambda _: None)
-    scaled = (x - net.mean) / net.std
-    assert abs(float(scaled[:, :, 0].mean())) < 1e-3
+    unlike = x + 5  # validation runs that look nothing like the training runs
+    net = train_cnn(x, y, unlike, y, epochs=1, log=lambda _: None)
+    assert torch.allclose(net.mean, x.mean(dim=(0, 1, 3), keepdim=True))
     assert net.std[0, 0, 0, 0] < net.std[0, 0, 1, 0]
-    plain = train_cnn(x, y, x, y, epochs=1, log=lambda _: None, standardise=False)
+    plain = train_cnn(x, y, unlike, y, epochs=1, log=lambda _: None, standardise=False)
     assert float(plain.mean.abs().sum()) == 0 and float(plain.std.min()) == 1
 
 
