@@ -3,6 +3,7 @@
 #   ./run.sh           the full run behind results/ (4000 seeds)
 #   ./run.sh quick     a small run to watch it work (400 seeds, results-quick/)
 #   ./run.sh show 3006 look at one seed
+#   ./run.sh test      only the Go and Python tests, on 400 seeds (what CI runs)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 WORK="$HERE/.work"
@@ -28,9 +29,15 @@ show)
   uv run --quiet python -m qa.show "$WORK/one.jsonl.gz" --model "$MODEL"
   exit 0
   ;;
+test)
+  (cd "$Q" && go test -count=1 ./cmd/quorum-trace ./internal/testsim)
+  "$WORK/quorum-trace" -start 0 -n 400 -out "$WORK/traces-400.jsonl.gz"
+  TRACES="$WORK/traces-400.jsonl.gz" uv run --locked pytest -q
+  exit 0
+  ;;
 full) N=4000 OUT=results ARGS="" ;;
 quick) N=400 OUT=results-quick ARGS="--epochs 8 --seeds 1 --no-holdout" ;;
-*) echo "usage: ./run.sh [full|quick|show SEED]" >&2; exit 2 ;;
+*) echo "usage: ./run.sh [full|quick|test|show SEED]" >&2; exit 2 ;;
 esac
 
 (cd "$Q" && go test -count=1 ./cmd/quorum-trace ./internal/testsim)
