@@ -1,16 +1,28 @@
-# quorum-anomaly
+# mkm-detect
 
-Detects faulty runs of [quorum](https://github.com/martin-k-m/quorum), a Raft key-value store, from event traces made by quorum's own deterministic simulator. A small PyTorch model is compared with two plain baselines.
+mkm-detect looks for faulty runs of [mkm-raft](https://github.com/martin-k-m/mkm-raft), a Raft key-value store formerly named quorum, in event traces made by the store's own deterministic simulator. It compares a small PyTorch model with two plain baselines: hand-written rules and logistic regression.
 
-Built with Claude Code under Martin Muskov's direction.
-
-## Result in one paragraph
+## Measured result
 
 **The rules win, and they are what I would ship.** From delivered messages they catch 90.8% of faulty runs with no false alarms. Reading replies as they are sent, they catch all of them, though that perfect score is built into the simulator. The CNN catches 88.5% with about 5 false alarms per 100 healthy runs (83.1% to 92.4% over six trainings). Before its inputs were scaled, one training in six failed badly and the average was 80.0%.
 
 ![Share of faulty runs each detector catches, by kind of fault](docs/img/caught-by-fault.svg)
 
 Drawn by `python3 tools/chart.py` from `results/results.json`.
+
+## Run it
+
+    git clone https://github.com/martin-k-m/mkm-detect && cd mkm-detect
+    ./run.sh            # tests, 6000 runs, training, results/ (about 25 minutes on 6 threads)
+    ./run.sh quick      # 400 runs, a smoke run; too small for the CNN to learn
+    ./run.sh test       # Go and Python tests only, on 400 runs; CI runs this on every pull request
+    ./run.sh show 5086  # one run: here a lying follower that only the sent replies reveal
+
+Needs git, Go 1.24+ and [uv](https://docs.astral.sh/uv/). PyTorch is the CPU build. No GPU and no downloaded data.
+
+Claude Code helped build this project, under Martin Muskov's direction.
+
+## The numbers
 
 Runs: 6000 generated, 428 dropped (fault changed nothing), 1850 on unused seeds. Train 2231, validation 558, test 933 runs (433 faulty).
 
@@ -85,7 +97,7 @@ To record a lie as sent, the follower makes it when it sends, not when the reply
 
 ## What it does
 
-- A Go program drives 5 quorum nodes in the simulator for 400 ticks per seed, with message loss, duplication, delay, partitions and 1 to 3 restarts. A node that is down does nothing and receives nothing. That is normal trouble, and Raft is meant to survive it.
+- A Go program drives 5 mkm-raft nodes in the simulator for 400 ticks per seed, with message loss, duplication, delay, partitions and 1 to 3 restarts. A node that is down does nothing and receives nothing. That is normal trouble, and Raft is meant to survive it.
 - Half the seeds also get one fault:
 
 | fault | what happens |
@@ -97,16 +109,7 @@ To record a lie as sent, the follower makes it when it sends, not when the reply
 
 - A monitor records, for each tick: every node's role, term, vote, commit and log length; the term and checksum of newly committed entries; every message as its node sends it; and every message as it is delivered, with the receiver's log length just before it arrived. That last number needs a probe inside the node.
 - Detectors: **rules** (Raft safety properties, `qa/rules.py`), **logistic regression** on each run's mean, max and min of 24 per-tick numbers, and a **1D CNN** of about 16,000 weights on the full timelines of the same numbers, scaled (`qa/model.py`). Only the rules read the sent messages.
-- Raft code is not changed. `run.sh` checks out quorum at commit `44be132` and copies in a trace command and one extra simulator method (`AdvanceTapped`) that can switch a node off and see each message as sent and as delivered. A test checks that it behaves like `Advance` when nothing is down or changed.
-
-## Run it
-
-    ./run.sh            # tests, 6000 runs, training, results/ (about 25 minutes on 6 threads)
-    ./run.sh quick      # 400 runs, a smoke run; too small for the CNN to learn
-    ./run.sh test       # Go and Python tests only, on 400 runs; CI runs this on every pull request
-    ./run.sh show 5086  # one run: here a lying follower that only the sent replies reveal
-
-Needs git, Go 1.24+ and [uv](https://docs.astral.sh/uv/). PyTorch is the CPU build. No GPU and no downloaded data.
+- Raft code is not changed. `run.sh` checks out mkm-raft at commit `44be132` and copies in a trace command and one extra simulator method (`AdvanceTapped`) that can switch a node off and see each message as sent and as delivered. A test checks that it behaves like `Advance` when nothing is down or changed.
 
 ## Keeping the numbers honest
 
