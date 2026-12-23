@@ -50,6 +50,11 @@ GO = [
 ]
 
 
+# Without the checks on committed results, which say nothing about the code.
+PYTEST = [sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider",
+          "--ignore=tests/test_published.py"]
+
+
 def plant(path: Path, right: str, wrong: str):
     source = path.read_text()
     assert source.count(right) == 1, f"{path}: expected one line like {right!r}"
@@ -63,18 +68,21 @@ def fails(cmd, cwd) -> bool:
 def main():
     missed = []
     skip = shutil.ignore_patterns(".git", ".venv", ".work", "__pycache__", ".pytest_cache")
+    # If the untouched code failed, every planted bug would look caught.
+    assert not fails(PYTEST, ROOT), "the tests fail before anything is planted"
     for name, file, right, wrong in PYTHON:
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "repo"
             shutil.copytree(ROOT, copy, ignore=skip)
             plant(copy / file, right, wrong)
-            caught = fails([sys.executable, "-m", "pytest", "-q", "-x", "-p", "no:cacheprovider"], copy)
+            caught = fails(PYTEST, copy)
         print(f"{'caught' if caught else 'MISSED'}: {name}")
         missed += [] if caught else [name]
 
     quorum = ROOT / ".work/quorum"
     if not quorum.is_dir():
         sys.exit("run ./run.sh test first: the Go bugs need .work/quorum")
+    assert not fails(["go", "test", "-count=1", "./cmd/quorum-trace"], quorum), "the Go tests fail unplanted"
     for name, file, right, wrong in GO:
         with tempfile.TemporaryDirectory() as tmp:
             copy = Path(tmp) / "quorum"

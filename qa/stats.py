@@ -6,8 +6,8 @@ models, which training seed: both are resampled together.
 """
 
 import numpy as np
+from scipy.optimize import minimize
 from scipy.stats import beta
-from sklearn.linear_model import LogisticRegression
 
 REPS = 2000
 
@@ -104,9 +104,17 @@ def logit(p):
 
 
 def platt(y: np.ndarray, score: np.ndarray):
-    """Fit P(faulty) = sigmoid(a * score + b) on the calibration runs."""
-    fit = LogisticRegression(C=1e6, max_iter=10_000).fit(score.reshape(-1, 1), y)
-    return float(fit.coef_[0, 0]), float(fit.intercept_[0])
+    """Fit P(faulty) = sigmoid(a * score + b) on the calibration runs, by the
+    usual likelihood: the a and b that make the labels most probable."""
+    y = y.astype(float)
+
+    def loss(w):
+        z = w[0] * score + w[1]
+        gap = sigmoid(z) - y
+        return np.mean(np.logaddexp(0, z) - y * z), np.array([np.mean(gap * score), np.mean(gap)])
+
+    a, b = minimize(loss, [1.0, 0.0], jac=True, method="BFGS").x
+    return float(a), float(b)
 
 
 def shift_prior(score, a, b, fitted_rate, prevalence):
