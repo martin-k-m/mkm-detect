@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One command: get quorum, test the generator, make traces, test, train, report.
-#   ./run.sh           the full run behind results/ (4000 seeds)
+#   ./run.sh           the full run behind results/ (5000 seeds)
 #   ./run.sh quick     a small run to watch it work (400 seeds, results-quick/)
 #   ./run.sh show 3006 look at one seed
 #   ./run.sh test      only the Go and Python tests, on 400 seeds (what CI runs)
@@ -35,16 +35,21 @@ test)
   TRACES="$WORK/traces-400.jsonl.gz" uv run --locked pytest -q
   exit 0
   ;;
-full) N=4000 OUT=results ARGS="" ;;
+full) N=5000 OUT=results ARGS="" ;;
 quick) N=400 OUT=results-quick ARGS="--epochs 8 --seeds 1 --no-holdout" ;;
 *) echo "usage: ./run.sh [full|quick|test|show SEED]" >&2; exit 2 ;;
 esac
 
 (cd "$Q" && go test -count=1 ./cmd/quorum-trace ./internal/testsim)
 "$WORK/quorum-trace" -start 0 -n "$N" -out "$WORK/traces-$N.jsonl.gz"
-# The test seeds (the last quarter) again with no fault, as a control.
-"$WORK/quorum-trace" -healthy -start $((N * 3 / 4)) -n $((N / 4)) -out "$WORK/twins-$N.jsonl.gz"
+# The test seeds (the last fifth) again with no fault, as a control.
+"$WORK/quorum-trace" -healthy -start $((N * 4 / 5)) -n $((N / 5)) -out "$WORK/twins-$N.jsonl.gz"
 TRACES="$WORK/traces-$N.jsonl.gz" uv run pytest -q
 # shellcheck disable=SC2086
 uv run python -m qa.train --data "$WORK/traces-$N.jsonl.gz" --twins "$WORK/twins-$N.jsonl.gz" \
   --out "$OUT" $ARGS
+# The same again without the log-length inputs, to see how much they matter.
+if [ "$MODE" = full ]; then
+  uv run python -m qa.train --data "$WORK/traces-$N.jsonl.gz" --twins "$WORK/twins-$N.jsonl.gz" \
+    --out "$OUT/without-log-lengths" --without len_low,len_high --no-holdout
+fi

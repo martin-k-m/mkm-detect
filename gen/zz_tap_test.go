@@ -30,7 +30,7 @@ func TestTapMatchesAdvance(t *testing.T) {
 				}
 			}
 			a.Advance()
-			b.AdvanceTapped(func(*raft.Message) {})
+			b.AdvanceTapped(func(uint64) bool { return false }, func(*raft.Message) {})
 			if state(a) != state(b) {
 				t.Fatalf("seed %d tick %d: tapped run differs", seed, tick)
 			}

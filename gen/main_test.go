@@ -28,9 +28,36 @@ func TestFaultyRunMatchesHealthyRunUntilTheFaultActs(t *testing.T) {
 			if !reflect.DeepEqual(h.Ticks[:end], f.Ticks[:end]) {
 				t.Fatalf("%s seed %d differs before tick %d", kind, seed, end)
 			}
+			if f.Fired && reflect.DeepEqual(h.Ticks, f.Ticks) {
+				t.Fatalf("%s seed %d: marked as fired but the trace is unchanged", kind, seed)
+			}
 		}
 		if fired < 10 {
 			t.Fatalf("%s fired in only %d of 40 runs", kind, fired)
+		}
+	}
+}
+
+func TestOnlyOneRestartLosesState(t *testing.T) {
+	for _, kind := range []string{"amnesia", "lost_tail"} {
+		for seed := int64(0); seed < 400; seed++ {
+			if n := run(seed, kind, 400).faulted; n > 1 {
+				t.Fatalf("%s seed %d: state lost at %d restarts", kind, seed, n)
+			}
+		}
+	}
+}
+
+func TestDownNodeDoesNotChange(t *testing.T) {
+	for seed := int64(0); seed < 40; seed++ {
+		tr := run(seed, "healthy", 400)
+		for i := 1; i < len(tr.Ticks); i++ {
+			for n := range tr.Ticks[i].N {
+				was, is := tr.Ticks[i-1].N[n], tr.Ticks[i].N[n]
+				if was[5] == 0 && is[5] == 0 && was != is {
+					t.Fatalf("seed %d tick %d: node %d changed while down", seed, i, n+1)
+				}
+			}
 		}
 	}
 }

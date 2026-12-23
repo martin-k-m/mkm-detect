@@ -14,16 +14,22 @@ VOTE, VOTE_RESP, APP, APP_RESP = 2, 3, 4, 5
 FEATURES = (
     "follower candidate leader up restarted term_step vote_changed voted_self "
     "commit_step last_step term_gap commit_gap last_gap sent_app got_app "
-    "sent_ack sent_reject sent_vote sent_grant claimed_gap claimed checksum_mismatch"
+    "sent_ack sent_reject sent_vote sent_grant claimed_gap claimed checksum_mismatch "
+    "len_low len_high"
 ).split()
 
 
 def split_of(seed: int, total: int) -> str:
-    """60% train, 15% validation, 25% test, by seed range."""
-    if seed < total * 60 // 100:
+    """By seed range: 48% train, 12% validation, 20% unused, 20% test.
+
+    With 5000 runs the unused seeds are 3000 to 3999. An earlier version tested
+    on them and the rules were changed after that, so they are not used again."""
+    if seed < total * 48 // 100:
         return "train"
-    if seed < total * 75 // 100:
+    if seed < total * 60 // 100:
         return "val"
+    if seed < total * 80 // 100:
+        return "unused"
     return "test"
 
 
@@ -62,8 +68,15 @@ def featurize(ticks) -> np.ndarray:
             row[col["term_gap"]] = _squash(term - max_term)
             row[col["commit_gap"]] = _squash(commit - max_commit)
             row[col["last_gap"]] = _squash(last - max_last)
-        for typ, src, dst, _term, _idx, _lt, _commit, match, reject, *_ in tick["m"]:
+        seen_len = set()
+        for typ, src, dst, _term, _idx, _lt, _commit, match, reject, _n, length in tick["m"]:
             s, d = out[src - 1, :, t], out[dst - 1, :, t]
+            # The receiver's log just before delivery, against last tick's end.
+            step = _squash(length - prev[dst - 1][4])
+            low, high = col["len_low"], col["len_high"]
+            d[low] = step if dst not in seen_len else min(d[low], step)
+            d[high] = step if dst not in seen_len else max(d[high], step)
+            seen_len.add(dst)
             if typ == APP:
                 s[col["sent_app"]] += 0.25
                 d[col["got_app"]] += 0.25
