@@ -2,6 +2,8 @@
 // schedule of normal trouble (loss, delay, partitions, restarts) and, for some
 // runs, one injected fault. It writes one JSON trace per line. It does not
 // change quorum's Raft code: faults are applied to restarts and to messages.
+//
+// The Go module is still called quorum; the repository is now mkm-raft.
 package main
 
 import (
@@ -11,8 +13,10 @@ import (
 	"flag"
 	"fmt"
 	"hash/crc32"
+	"io"
 	"math/rand"
 	"os"
+	"slices"
 
 	"github.com/martin-k-m/quorum/internal/raft"
 	"github.com/martin-k-m/quorum/internal/testsim"
@@ -26,6 +30,11 @@ const (
 
 // kinds is indexed by seed%8, so every block of seeds is half healthy.
 var kinds = [8]string{"healthy", "healthy", "healthy", "healthy", "amnesia", "lost_tail", "false_ack", "corrupt_entry"}
+
+// newKinds were added after the detectors were built. No model is trained on
+// them and no rule was written for them. They are never part of the seed%8 mix:
+// ask for one with -kind, so older seeds give the same traces as before.
+var newKinds = []string{"early_commit", "forgot_vote"}
 
 // Tick is what a monitor recorded during one tick: every node's state, newly
 // committed entries, and the delivered messages. Each message also carries the
@@ -145,6 +154,7 @@ func run(seed int64, kind string, ticks int) Trace {
 		tr.Fired = true
 	}
 
+	var committedByLeader uint64                 // highest commit index any leader has held or sent
 	down := map[uint64]outage{}                  // nodes that are off, and which restart put them there
 	var reported [nodes + 1]map[uint64][2]uint64 // committed index -> term, checksum
 	for i := range reported {
@@ -158,6 +168,8 @@ func run(seed int64, kind string, ticks int) Trace {
 
 	for t := 0; t < ticks; t++ {
 		var restarted [nodes + 1]bool
+		// Nodes that came back this tick without their vote, and what it was.
+		var forgotTerm, forgotVote [nodes + 1]uint64
 		for i := range restarts {
 			r := &restarts[i]
 			if t == r.at {
@@ -182,7 +194,11 @@ func run(seed int64, kind string, ticks int) Trace {
 			entries := append([]raft.Entry(nil), old.Entries()[1:]...)
 			fresh := raft.New(raft.Config{ID: id, Peers: ids,
 				ElectionTick: electionTick, HeartbeatTick: heartbeatTick})
-			if o.restart == bad && kind == "amnesia" {
+			forgot := o.restart == bad && kind == "forgot_vote" && vote != 0
+			if forgot {
+				// Term and log were written to disk, the vote was not.
+				fresh.Restore(term, 0, entries)
+			} else if o.restart == bad && kind == "amnesia" {
 				if term > 0 {
 					tr.faulted++
 					fired(t)
@@ -196,6 +212,9 @@ func run(seed int64, kind string, ticks int) Trace {
 				fresh.Restore(term, vote, entries)
 			}
 			net.Nodes[id] = fresh
+			if forgot {
+				forgotTerm[id], forgotVote[id] = term, vote
+			}
 		}
 
 		// Links are rebuilt each tick from the nodes that are down and the
@@ -240,6 +259,18 @@ func run(seed int64, kind string, ticks int) Trace {
 					shown(t)
 				}
 			}
+			// The commit index this message would honestly carry.
+			honest := m.Commit
+			if m.Type == raft.MsgApp {
+				committedByLeader = max(committedByLeader, honest)
+				// The leader tells the follower that everything in this message is
+				// committed, without waiting for a majority to hold it.
+				top := m.LogIndex + uint64(len(m.Entries))
+				if inWindow && kind == "early_commit" && m.To == victim && top > m.Commit {
+					m.Commit = top
+					shown(t)
+				}
+			}
 			tk.S = append(tk.S, record(m))
 			if lying {
 				m.LogTerm = lieMark
@@ -276,6 +307,26 @@ func run(seed int64, kind string, ticks int) Trace {
 
 		for _, id := range ids {
 			n := net.Nodes[id]
+			if n.Role() == raft.Leader && (kind != "early_commit" || id != victim) {
+				committedByLeader = max(committedByLeader, n.Committed())
+			}
+		}
+		// The faults count only once they changed something: a follower holding
+		// as committed what no leader committed, or a vote still missing (or
+		// given to another node) at the end of the tick, in the same term.
+		if kind == "early_commit" && net.Nodes[victim].Committed() > committedByLeader {
+			fired(t)
+		}
+		for _, id := range ids {
+			n := net.Nodes[id]
+			if forgotVote[id] != 0 && n.Term() == forgotTerm[id] && n.VotedFor() != forgotVote[id] {
+				tr.faulted++
+				fired(t)
+			}
+		}
+
+		for _, id := range ids {
+			n := net.Nodes[id]
 			tk.N = append(tk.N, [7]uint64{uint64(n.Role()), n.Term(), n.VotedFor(),
 				n.Committed(), n.LastIndex(), b2u(!isDown(id)), b2u(restarted[id])})
 			// With a fault, commit can pass the end of a truncated log.
@@ -307,21 +358,28 @@ func main() {
 	start := flag.Int64("start", 0, "first seed")
 	n := flag.Int64("n", 8, "number of seeds")
 	ticks := flag.Int("ticks", 400, "ticks per run")
-	out := flag.String("out", "traces.jsonl.gz", "output file")
-	healthy := flag.Bool("healthy", false, "same schedules with no fault injected")
+	out := flag.String("out", "traces.jsonl.gz", "output file, or - for standard output")
+	only := flag.String("kind", "", "give every seed this kind (healthy: the same schedules with no fault)")
 	flag.Parse()
+	if *only != "" && !slices.Contains(kinds[:], *only) && !slices.Contains(newKinds, *only) {
+		fmt.Fprintln(os.Stderr, "unknown kind:", *only)
+		os.Exit(2)
+	}
 
-	f, err := os.Create(*out)
-	if err != nil {
-		panic(err)
+	var f io.WriteCloser = os.Stdout
+	if *out != "-" {
+		var err error
+		if f, err = os.Create(*out); err != nil {
+			panic(err)
+		}
 	}
 	zw, _ := gzip.NewWriterLevel(f, gzip.BestSpeed)
 	w := bufio.NewWriter(zw)
 	enc := json.NewEncoder(w)
 	for s := *start; s < *start+*n; s++ {
 		kind := kinds[s%8]
-		if *healthy {
-			kind = "healthy"
+		if *only != "" {
+			kind = *only
 		}
 		if err := enc.Encode(run(s, kind, *ticks)); err != nil {
 			panic(err)

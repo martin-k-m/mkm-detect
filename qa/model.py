@@ -1,9 +1,10 @@
-"""The two learned detectors: logistic regression and a small 1D CNN."""
+"""The three learned detectors: logistic regression, boosted trees and a small 1D CNN."""
 
 import copy
 
 import numpy as np
 import torch
+from sklearn.ensemble import HistGradientBoostingClassifier
 from torch import nn
 
 from .metrics import auc
@@ -101,3 +102,13 @@ def train_logreg(x, y, xv, yv):
         if best is None or val > best[0]:
             best = (val, predict)
     return best[1]
+
+
+def train_gbt(x, y, seed, learning_rate=0.1, max_leaf_nodes=15, max_iter=100):
+    """Gradient boosted trees on the same per-run summaries as logistic regression.
+    Each split sees a random 70% of the inputs, which is what the seed changes."""
+    model = HistGradientBoostingClassifier(
+        learning_rate=learning_rate, max_leaf_nodes=max_leaf_nodes, max_iter=max_iter,
+        max_features=0.7, early_stopping=False, random_state=seed,
+    ).fit(x, y)
+    return model.decision_function  # the log odds, like the other two

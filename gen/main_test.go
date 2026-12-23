@@ -1,9 +1,69 @@
 package main
 
 import (
+	"crypto/sha256"
+	"encoding/json"
+	"fmt"
 	"reflect"
+	"slices"
 	"testing"
+
+	"github.com/martin-k-m/quorum/internal/raft"
 )
+
+// Adding the two new faults must not change a single trace of the older kinds.
+// The hash was taken from the generator as it was before they were added.
+func TestOlderSeedsGiveTheSameTracesAsBefore(t *testing.T) {
+	h := sha256.New()
+	enc := json.NewEncoder(h)
+	for seed := int64(0); seed < 64; seed++ {
+		if err := enc.Encode(run(seed, kinds[seed%8], 400)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	const before = "a82009ff556a3a5e2e488884c4ff0903ae6ed16ab044885cb7aee9fedb3d2eda"
+	if got := fmt.Sprintf("%x", h.Sum(nil)); got != before {
+		t.Fatalf("traces changed: %s", got)
+	}
+}
+
+// The mechanism of early_commit, seen from the trace alone: a follower ends a
+// tick with a commit index above everything any node in the leader role had.
+func TestEarlyCommitPutsAFollowerAheadOfEveryLeader(t *testing.T) {
+	ahead := func(tr Trace) bool {
+		var led uint64
+		var wasLeader [nodes]bool
+		for _, tk := range tr.Ticks {
+			// A leader can commit and lose its role within one tick, so the
+			// nodes that led at the end of the last tick count too.
+			for i, n := range tk.N {
+				leads := raft.Role(n[0]) == raft.Leader
+				if leads || wasLeader[i] {
+					led = max(led, n[3])
+				}
+				wasLeader[i] = leads
+			}
+			for _, n := range tk.N {
+				if raft.Role(n[0]) == raft.Follower && n[3] > led {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	seen := 0
+	for seed := int64(0); seed < 100; seed++ {
+		if ahead(run(seed, "healthy", 400)) {
+			t.Fatalf("seed %d: a healthy follower is ahead of every leader", seed)
+		}
+		if tr := run(seed, "early_commit", 400); tr.Fired && ahead(tr) {
+			seen++
+		}
+	}
+	if seen == 0 {
+		t.Fatal("no early_commit run shows a follower ahead of the leaders")
+	}
+}
 
 func TestSameSeedSameTrace(t *testing.T) {
 	for seed := int64(0); seed < 16; seed++ {
@@ -16,7 +76,7 @@ func TestSameSeedSameTrace(t *testing.T) {
 
 // A label must not be readable from anything but the fault's own effect.
 func TestFaultyRunMatchesHealthyRunUntilTheFaultActs(t *testing.T) {
-	for _, kind := range kinds[4:] {
+	for _, kind := range slices.Concat(kinds[4:], newKinds) {
 		fired := 0
 		for seed := int64(0); seed < 40; seed++ {
 			h, f := run(seed, "healthy", 400), run(seed, kind, 400)
@@ -41,7 +101,7 @@ func TestFaultyRunMatchesHealthyRunUntilTheFaultActs(t *testing.T) {
 }
 
 func TestOnlyOneRestartLosesState(t *testing.T) {
-	for _, kind := range []string{"amnesia", "lost_tail"} {
+	for _, kind := range []string{"amnesia", "lost_tail", "forgot_vote"} {
 		for seed := int64(0); seed < 400; seed++ {
 			if n := run(seed, kind, 400).faulted; n > 1 {
 				t.Fatalf("%s seed %d: state lost at %d restarts", kind, seed, n)
@@ -65,7 +125,7 @@ func TestDownNodeDoesNotChange(t *testing.T) {
 }
 
 func TestEveryDeliveredMessageWasSent(t *testing.T) {
-	for _, kind := range []string{"healthy", "false_ack"} {
+	for _, kind := range []string{"healthy", "false_ack", "early_commit"} {
 		for seed := int64(0); seed < 40; seed++ {
 			sent := map[[10]uint64]bool{}
 			for i, tk := range run(seed, kind, 400).Ticks {

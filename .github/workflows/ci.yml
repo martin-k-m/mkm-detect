@@ -23,4 +23,9 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
-      - run: ./run.sh test
+      - name: Go and Python tests
+        run: ./run.sh test
+      - name: Planted bugs are caught
+        run: uv run --locked python tools/plant_bugs.py
+      - name: The whole pipeline on a few hundred development seeds
+        run: ./run.sh quick
