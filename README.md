@@ -49,6 +49,7 @@ Faults caught when that kind was left out of training:
 
     ./run.sh            # tests, 4000 runs, training, results/ (about 8 minutes on 16 threads)
     ./run.sh quick      # 400 runs, about 15 seconds; too small for the CNN to learn
+    ./run.sh test       # Go and Python tests only, on 400 runs; CI runs this on every pull request
     ./run.sh show 3006  # one run: restarts, leaders, rule violations, model verdict
 
 Needs git, Go 1.24+ and [uv](https://docs.astral.sh/uv/). PyTorch is the CPU build. No GPU and no downloaded data.
