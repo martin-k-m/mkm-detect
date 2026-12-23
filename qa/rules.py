@@ -11,18 +11,19 @@ def violations(ticks, sent=False, late=0) -> list[tuple[int, str, int]]:
     sent adds one rule that reads the replies as they were sent. A reply is sent
     at the end of a tick, the moment the node's log is read, so the rule is
     exact. late gives the node that many ticks to catch up before the check, as
-    if the log were read later than the reply was sent."""
+    if the log were read later than the reply was sent. A reply the run ends
+    before checking is not checked."""
     found = []
     prev = None
     leaders = {}  # term -> node
     committed = {}  # index -> (term, checksum)
+    committed_at = {}  # index -> term of the first node that reported it committed
     max_last = [0] * NODES
     reported_commit = 0
     held = {}  # (node, term) -> longest log seen while the node was in that term
     waiting = []  # sent replies not checked yet: (tick to check at, message)
     for t, tick in enumerate(ticks):
         state = tick["n"]
-        top_committed = max(committed, default=0)
         # Log length of each receiver just before its first delivery this tick.
         before = {}
         for m in tick["m"]:
@@ -34,8 +35,9 @@ def violations(ticks, sent=False, late=0) -> list[tuple[int, str, int]]:
                 if leaders.setdefault(term, node) != node:
                     found.append((t, "two_leaders_in_one_term", node))
                 new = prev is None or prev[i][0] != LEADER or prev[i][1] != term
-                # A new leader has already added its own empty entry here.
-                if new and last - 1 < top_committed:
+                # Raft promises a leader only what earlier terms committed. It
+                # has already added its own empty entry here.
+                if new and last - 1 < max((i for i, at in committed_at.items() if at < term), default=0):
                     found.append((t, "leader_missing_committed_entries", node))
             if prev is None:
                 continue
@@ -77,7 +79,7 @@ def violations(ticks, sent=False, late=0) -> list[tuple[int, str, int]]:
             found.append((t, "committed_without_a_majority", node))
         if sent:
             waiting += [(t + late, m) for m in tick["s"] if m[0] == APP_RESP and not m[8]]
-        while waiting and (waiting[0][0] <= t or t == len(ticks) - 1):
+        while waiting and waiting[0][0] <= t:
             m = waiting.pop(0)[1]
             src, term, match = m[1], m[3], m[7]
             bound = held.get((src - 1, term), max_last[src - 1])
@@ -87,6 +89,7 @@ def violations(ticks, sent=False, late=0) -> list[tuple[int, str, int]]:
             if match > bound:
                 found.append((t, "sent_ack_beyond_log", src))
         for node, index, term, checksum in tick["c"]:
+            committed_at.setdefault(index, state[node - 1][1])
             if committed.setdefault(index, (term, checksum)) != (term, checksum):
                 found.append((t, "committed_entries_disagree", node))
         prev = state

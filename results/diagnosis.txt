@@ -1,0 +1,69 @@
+How the training fix was chosen: output of 'python -m qa.diagnose TRACES', 22 Dec 2026.
+Training runs are seeds 0-2399 and validation runs are seeds 2400-2999. No test seed is read.
+Every recall figure here is on validation. 'base' is the CNN as it was before the fix.
+'dead' is the number of filters (of 32, per layer) that never respond on 200 validation runs.
+
+8b914fd results and README with sent messages
+-rw-r--r-- 1 martin martin 178208692 Dec 22 18:18 .work/traces-5000.jsonl.gz
+train 2231 runs (1031 faulty), validation 558 (258 faulty)
+train signals:
+  healthy        n=1200 claim above log: 0.018  checksum differs: 0.000  log shorter: 0.078
+  amnesia        n= 300 claim above log: 0.050  checksum differs: 0.030  log shorter: 0.330
+  lost_tail      n= 300 claim above log: 0.047  checksum differs: 0.003  log shorter: 0.293
+  false_ack      n= 175 claim above log: 0.514  checksum differs: 0.000  log shorter: 0.097
+  corrupt_entry  n= 256 claim above log: 0.035  checksum differs: 1.000  log shorter: 0.078
+feature scale on train (mean, std, max abs):
+  follower           +0.7699 0.4209 1.00
+  candidate          +0.0363 0.1870 1.00
+  leader             +0.1938 0.3953 1.00
+  up                 +0.9877 0.1102 1.00
+  restarted          +0.0010 0.0318 1.00
+  term_step          +0.0033 0.0301 0.85
+  vote_changed       +0.0103 0.1010 1.00
+  voted_self         +0.2704 0.4442 1.00
+  commit_step        +0.0671 0.1252 1.62
+  last_step          +0.0688 0.1146 1.60
+  term_gap           -0.0191 0.0814 0.85
+  commit_gap         -0.1134 0.2255 1.61
+  last_gap           -0.0802 0.2107 1.60
+  sent_app           +0.1710 0.4717 5.25
+  got_app            +0.1710 0.2188 2.75
+  sent_ack           +0.1641 0.2204 2.25
+  sent_reject        +0.0011 0.0223 2.00
+  sent_vote          +0.0029 0.0411 1.50
+  sent_grant         +0.0016 0.0207 1.00
+  claimed_gap        -0.0351 0.0874 1.45
+  claimed            +0.4387 0.4962 1.00
+  checksum_mismatch  +0.0004 0.0198 1.00
+  len_low            +0.0122 0.0524 1.53
+  len_high           +0.0317 0.0836 1.60
+base       seed 0 valAUC 0.8147 best_epoch 28 loss10 0.419 loss_end 0.337 recall 0.601 strict 0.570 amnesia=1.000 lost_tail=0.987 false_ack=0.045 corrupt_entry=0.062 dead [0, 5, 18] 27s
+base       seed 1 valAUC 0.9373 best_epoch 13 loss10 0.239 loss_end 0.126 recall 0.857 strict 0.806 amnesia=1.000 lost_tail=1.000 false_ack=0.182 corrupt_entry=0.984 dead [2, 4, 6] 25s
+base       seed 2 valAUC 0.9392 best_epoch  8 loss10 0.227 loss_end 0.115 recall 0.853 strict 0.795 amnesia=1.000 lost_tail=1.000 false_ack=0.136 corrupt_entry=1.000 dead [1, 8, 6] 25s
+base       seed 3 valAUC 0.9256 best_epoch 13 loss10 0.420 loss_end 0.123 recall 0.837 strict 0.791 amnesia=1.000 lost_tail=0.987 false_ack=0.068 corrupt_entry=1.000 dead [3, 8, 14] 25s
+base       seed 4 valAUC 0.9464 best_epoch  6 loss10 0.223 loss_end 0.114 recall 0.849 strict 0.822 amnesia=1.000 lost_tail=0.987 false_ack=0.136 corrupt_entry=1.000 dead [1, 4, 7] 24s
+base       seed 5 valAUC 0.9468 best_epoch 22 loss10 0.245 loss_end 0.127 recall 0.876 strict 0.814 amnesia=1.000 lost_tail=1.000 false_ack=0.273 corrupt_entry=1.000 dead [6, 9, 14] 23s
+lr1e-3     seed 0 valAUC 0.9345 best_epoch 16 loss10 0.325 loss_end 0.192 recall 0.849 strict 0.771 amnesia=1.000 lost_tail=0.960 false_ack=0.182 corrupt_entry=1.000 dead [0, 2, 12] 27s
+lr1e-3     seed 1 valAUC 0.9440 best_epoch  9 loss10 0.233 loss_end 0.161 recall 0.849 strict 0.779 amnesia=1.000 lost_tail=0.987 false_ack=0.136 corrupt_entry=1.000 dead [0, 1, 4] 28s
+lr1e-3     seed 2 valAUC 0.9331 best_epoch 12 loss10 0.232 loss_end 0.178 recall 0.837 strict 0.795 amnesia=1.000 lost_tail=0.973 false_ack=0.091 corrupt_entry=1.000 dead [0, 5, 5] 25s
+lr1e-3     seed 3 valAUC 0.9300 best_epoch 10 loss10 0.248 loss_end 0.178 recall 0.833 strict 0.779 amnesia=1.000 lost_tail=0.987 false_ack=0.045 corrupt_entry=1.000 dead [1, 2, 4] 25s
+lr1e-3     seed 4 valAUC 0.9382 best_epoch  8 loss10 0.225 loss_end 0.178 recall 0.837 strict 0.814 amnesia=1.000 lost_tail=0.960 false_ack=0.114 corrupt_entry=1.000 dead [0, 4, 7] 25s
+lr1e-3     seed 5 valAUC 0.9307 best_epoch 17 loss10 0.244 loss_end 0.173 recall 0.841 strict 0.791 amnesia=1.000 lost_tail=0.973 false_ack=0.114 corrupt_entry=1.000 dead [1, 1, 3] 24s
+epochs60   seed 0 valAUC 0.9476 best_epoch 11 loss10 0.246 loss_end 0.003 recall 0.864 strict 0.810 amnesia=1.000 lost_tail=1.000 false_ack=0.205 corrupt_entry=1.000 dead [0, 9, 13] 48s
+epochs60   seed 1 valAUC 0.9397 best_epoch 14 loss10 0.233 loss_end 0.003 recall 0.864 strict 0.783 amnesia=1.000 lost_tail=1.000 false_ack=0.227 corrupt_entry=0.984 dead [1, 3, 5] 48s
+epochs60   seed 2 valAUC 0.9388 best_epoch  6 loss10 0.221 loss_end 0.004 recall 0.845 strict 0.826 amnesia=1.000 lost_tail=1.000 false_ack=0.091 corrupt_entry=1.000 dead [1, 9, 7] 49s
+epochs60   seed 3 valAUC 0.9346 best_epoch 13 loss10 0.235 loss_end 0.006 recall 0.841 strict 0.795 amnesia=1.000 lost_tail=1.000 false_ack=0.068 corrupt_entry=1.000 dead [3, 4, 13] 54s
+epochs60   seed 4 valAUC 0.9380 best_epoch  8 loss10 0.215 loss_end 0.005 recall 0.845 strict 0.822 amnesia=1.000 lost_tail=0.973 false_ack=0.136 corrupt_entry=1.000 dead [1, 4, 7] 52s
+epochs60   seed 5 valAUC 0.9466 best_epoch 38 loss10 0.417 loss_end 0.041 recall 0.857 strict 0.721 amnesia=1.000 lost_tail=1.000 false_ack=0.159 corrupt_entry=1.000 dead [5, 7, 16] 50s
+standard   seed 0 valAUC 0.9260 best_epoch  4 loss10 0.199 loss_end 0.002 recall 0.829 strict 0.818 amnesia=1.000 lost_tail=0.987 false_ack=0.023 corrupt_entry=1.000 dead [0, 0, 2] 25s
+standard   seed 1 valAUC 0.9418 best_epoch 16 loss10 0.164 loss_end 0.001 recall 0.884 strict 0.876 amnesia=1.000 lost_tail=0.960 false_ack=0.386 corrupt_entry=1.000 dead [0, 0, 0] 25s
+standard   seed 2 valAUC 0.9719 best_epoch 16 loss10 0.165 loss_end 0.001 recall 0.922 strict 0.872 amnesia=1.000 lost_tail=0.987 false_ack=0.568 corrupt_entry=1.000 dead [0, 0, 0] 25s
+standard   seed 3 valAUC 0.9566 best_epoch 10 loss10 0.135 loss_end 0.001 recall 0.907 strict 0.891 amnesia=1.000 lost_tail=1.000 false_ack=0.455 corrupt_entry=1.000 dead [0, 1, 2] 24s
+standard   seed 4 valAUC 0.9183 best_epoch 11 loss10 0.135 loss_end 0.001 recall 0.826 strict 0.795 amnesia=1.000 lost_tail=0.933 false_ack=0.091 corrupt_entry=1.000 dead [0, 0, 5] 24s
+standard   seed 5 valAUC 0.9608 best_epoch 22 loss10 0.148 loss_end 0.001 recall 0.911 strict 0.868 amnesia=1.000 lost_tail=1.000 false_ack=0.477 corrupt_entry=1.000 dead [0, 0, 0] 25s
+batchnorm  seed 0 valAUC 0.9394 best_epoch 10 loss10 0.204 loss_end 0.005 recall 0.833 strict 0.810 amnesia=1.000 lost_tail=1.000 false_ack=0.023 corrupt_entry=1.000 dead [0, 0, 0] 36s
+batchnorm  seed 1 valAUC 0.9305 best_epoch  3 loss10 0.190 loss_end 0.002 recall 0.818 strict 0.795 amnesia=1.000 lost_tail=0.933 false_ack=0.045 corrupt_entry=1.000 dead [0, 0, 0] 36s
+batchnorm  seed 2 valAUC 0.9846 best_epoch 26 loss10 0.178 loss_end 0.001 recall 0.965 strict 0.771 amnesia=1.000 lost_tail=0.987 false_ack=0.818 corrupt_entry=1.000 dead [0, 0, 0] 35s
+batchnorm  seed 3 valAUC 0.9346 best_epoch  3 loss10 0.197 loss_end 0.002 recall 0.849 strict 0.802 amnesia=1.000 lost_tail=1.000 false_ack=0.136 corrupt_entry=0.984 dead [0, 0, 0] 34s
+batchnorm  seed 4 valAUC 0.9325 best_epoch  4 loss10 0.166 loss_end 0.002 recall 0.829 strict 0.779 amnesia=1.000 lost_tail=0.947 false_ack=0.091 corrupt_entry=1.000 dead [0, 0, 0] 34s
+batchnorm  seed 5 valAUC 0.9445 best_epoch 13 loss10 0.187 loss_end 0.003 recall 0.849 strict 0.822 amnesia=1.000 lost_tail=1.000 false_ack=0.114 corrupt_entry=1.000 dead [0, 0, 0] 36s

@@ -105,6 +105,9 @@ def main():
     ap.add_argument("--epochs", type=int, default=30)
     ap.add_argument("--seeds", type=int, default=3)
     ap.add_argument("--no-holdout", action="store_true")
+    ap.add_argument("--holdout-seeds", type=int, default=3)
+    ap.add_argument("--raw-inputs", action="store_true",
+                    help="train the CNN without scaling its inputs, as before")
     ap.add_argument("--without", default="",
                     help="comma-separated inputs the learned detectors do not get; the rules are unchanged")
     args = ap.parse_args()
@@ -120,6 +123,7 @@ def main():
         "runs_dropped_fault_did_nothing": skipped,
         "runs_on_unused_seeds": unused,
         "inputs_the_models_did_not_get": without,
+        "cnn_inputs_scaled": not args.raw_inputs,
         "test_runs_by_kind": {k: int((te["kinds"] == k).sum()) for k in ("healthy", *FAULTS)},
         "split": {k: {"runs": len(p["y"]), "faulty": int(p["y"].sum())} for k, p in parts.items()},
         "detectors": {},
@@ -146,7 +150,8 @@ def main():
 
     runs, rates = [], []
     for seed in range(args.seeds):
-        net = train_cnn(tr["x"], tr["y"], va["x"], va["y"], seed, args.epochs)
+        net = train_cnn(tr["x"], tr["y"], va["x"], va["y"], seed, args.epochs,
+                        standardise=not args.raw_inputs)
         metrics, cut = evaluate(va, te, scores(net, va["x"]), scores(net, te["x"]))
         runs.append(metrics)
         if tw:
@@ -178,8 +183,9 @@ def main():
             res["unseen_fault_false_alarms"]["logreg"][fault] = float((lr(te["s"][healthy]) >= cut).mean())
             print(f"holding out {fault}")
             caught, false_alarms = [], []
-            for seed in range(args.seeds):
-                net = train_cnn(a["x"], a["y"], b["x"], b["y"], seed, args.epochs, log=lambda _: None)
+            for seed in range(args.holdout_seeds):
+                net = train_cnn(a["x"], a["y"], b["x"], b["y"], seed, args.epochs, log=lambda _: None,
+                                standardise=not args.raw_inputs)
                 cut = threshold_for(b["y"], scores(net, b["x"]))
                 caught.append(float((scores(net, te["x"][held]) >= cut).mean()))
                 false_alarms.append(float((scores(net, te["x"][healthy]) >= cut).mean()))

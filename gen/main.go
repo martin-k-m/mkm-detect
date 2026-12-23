@@ -44,6 +44,11 @@ type Tick struct {
 	S [][10]uint64 `json:"s"`
 }
 
+// lieMark travels with a lying reply from the moment it is sent, so that only
+// that message counts when it arrives. Raft does not read LogTerm on a reply,
+// and the mark is cleared before the message is recorded or delivered.
+const lieMark = ^uint64(0)
+
 func record(m *raft.Message) [10]uint64 {
 	return [10]uint64{uint64(m.Type), m.From, m.To, m.Term, m.LogIndex,
 		m.LogTerm, m.Commit, m.Match, b2u(m.Reject), uint64(len(m.Entries))}
@@ -139,7 +144,6 @@ func run(seed int64, kind string, ticks int) Trace {
 		shown(t)
 		tr.Fired = true
 	}
-	lies := map[[3]uint64]bool{} // receiver, term, claimed match
 
 	down := map[uint64]outage{}                  // nodes that are off, and which restart put them there
 	var reported [nodes + 1]map[uint64][2]uint64 // committed index -> term, checksum
@@ -225,24 +229,30 @@ func run(seed int64, kind string, ticks int) Trace {
 		tk := Tick{C: [][4]uint64{}, M: [][11]uint64{}, S: [][10]uint64{}}
 		net.AdvanceTapped(isDown, func(m *raft.Message) {
 			inWindow := t >= from && t < until
+			lying := false
 			if inWindow && kind == "false_ack" && m.Type == raft.MsgAppResp && m.From == victim && !m.Reject {
 				// The follower claims more entries than it has, up to what the
 				// leader has.
 				lie := min(m.Match+1+uint64(fault.Intn(4)), net.Nodes[m.To].LastIndex())
 				if lie > m.Match && lie > net.Nodes[victim].LastIndex() {
 					m.Match = lie
-					lies[[3]uint64{m.To, m.Term, lie}] = true
+					lying = true
 					shown(t)
 				}
 			}
 			tk.S = append(tk.S, record(m))
+			if lying {
+				m.LogTerm = lieMark
+			}
 		}, func(m *raft.Message) {
 			inWindow := t >= from && t < until
-			// Only a leader of the same term reads a reply.
-			to := net.Nodes[m.To]
-			if m.Type == raft.MsgAppResp && m.From == victim && lies[[3]uint64{m.To, m.Term, m.Match}] &&
-				to.Role() == raft.Leader && to.Term() == m.Term {
-				fired(t)
+			if m.Type == raft.MsgAppResp && m.LogTerm == lieMark {
+				m.LogTerm = 0
+				// Only a leader of the same term reads a reply.
+				to := net.Nodes[m.To]
+				if to.Role() == raft.Leader && to.Term() == m.Term {
+					fired(t)
+				}
 			}
 			if inWindow && kind == "corrupt_entry" && m.Type == raft.MsgApp && m.To == victim && fault.Float64() < 0.3 {
 				for i := range m.Entries {
