@@ -13,7 +13,7 @@ from .data import FAULTS
 from .metrics import threshold_for
 from .runs import EVIDENCE, RULE_NAMES, RULES
 from .seeds import NEW_FAULTS
-from .stats import BINS, auc_interval, bins_at, ece, platt, precision, rate, shift_prior, sigmoid
+from .stats import BINS, auc_interval, bins_at, ece, logit, platt, precision, rate, shift_prior, sigmoid
 
 LEARNED = ("logreg", "gbt", "cnn")
 METHODS = (*RULES, *LEARNED)
@@ -46,10 +46,9 @@ class Scores:
         if point == "low":
             healthy = self.raw("calib_healthy", method, tag)
             return np.array([threshold_for(np.zeros(len(s)), s, 0.001) for s in healthy])
-        y = (self.z["val/kind"] != "healthy").astype(int)
-        keep = self.z["val/kind"] != fault
+        y = (self.z["val/kind"] != "healthy").astype(int)  # only healthy scores set a threshold
         budget = 0.05 if point == "val5" else 0.0
-        return np.array([threshold_for(y[keep], s[keep], budget) for s in self.raw("val", method, tag)])
+        return np.array([threshold_for(y, s, budget) for s in self.raw("val", method, tag)])
 
     def flags(self, part, method, point, fault=None):
         tag = f"-without-{fault}" if fault and method not in RULES else ""

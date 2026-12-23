@@ -11,6 +11,7 @@ from qa import seeds, stats
 from qa.metrics import auc
 from qa.report import Scores
 from qa.runs import RULE_NAMES, evidence
+from qa.train import without
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 
@@ -114,10 +115,18 @@ def test_thresholds_never_come_from_test_runs():
     assert (z["calib_healthy/cnn"] >= sc.thresholds("cnn", "low")[:, None]).mean() <= 0.001
 
 
-def test_a_left_out_fault_does_not_set_its_own_threshold():
-    score = np.concatenate([np.zeros(50), np.full(50, 9.0)])[None]
-    z = {"val/cnn-without-amnesia": score, "val/kind": np.array(["healthy"] * 50 + ["amnesia"] * 50)}
-    assert Scores(z).thresholds("cnn", "val5", fault="amnesia")[0] < 1
+def test_leaving_a_fault_out_removes_every_run_of_it():
+    kinds = np.array(["healthy", "amnesia", "false_ack", "amnesia"])
+    part = dict(kind=kinds, x=np.arange(4), s=np.arange(4), y=(kinds != "healthy").astype(int))
+    assert without(part, "amnesia")["x"].tolist() == [0, 2]
+
+
+def test_a_left_out_model_is_judged_at_its_own_threshold():
+    kinds = np.array(["healthy"] * 50 + ["amnesia"] * 50)
+    full = np.concatenate([np.full(50, 5.0), np.full(50, 6.0)])[None]
+    z = {"val/kind": kinds, "val/cnn": full, "val/cnn-without-amnesia": full - 5,
+         "test/cnn": full, "test/cnn-without-amnesia": full - 5}
+    assert Scores(z).flags("test", "cnn", "val5", fault="amnesia")[0, 50:].all()
 
 
 def test_every_rule_has_a_name_in_the_list():
