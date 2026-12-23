@@ -8,6 +8,10 @@ Built with Claude Code under Martin Muskov's direction.
 
 **The rules win, and they are what I would ship.** Reading replies as they are sent, they catch all 426 faulty test runs with no false alarms. That perfect score is built into the simulator: a reply leaves at the end of a tick and the sender's log is read at that same moment. Read one tick later, they catch 92.0%. With delivered messages only they catch 90.4%. The CNN catches 75.6% with 5 false alarms per 100 healthy runs, and on this version its training is unstable (59% to 85% across three training seeds).
 
+![Share of faulty runs each detector catches, by kind of fault](docs/img/caught-by-fault.svg)
+
+Drawn by `python3 tools/chart.py` from `results/results.json`.
+
 Runs: 5000 generated, 360 dropped (fault changed nothing), 925 on unused seeds. Train 2231, validation 558, test 926 runs (426 faulty).
 
 | detector | AUC | faults caught | false alarms | precision | amnesia | lost_tail | false_ack | corrupt_entry | strict: caught | strict: false alarms |
