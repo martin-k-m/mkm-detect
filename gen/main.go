@@ -27,7 +27,10 @@ const (
 // kinds is indexed by seed%8, so every block of seeds is half healthy.
 var kinds = [8]string{"healthy", "healthy", "healthy", "healthy", "amnesia", "lost_tail", "false_ack", "corrupt_entry"}
 
-// Tick is what an outside observer saw during one tick.
+// Tick is what a monitor recorded during one tick: every node's state, newly
+// committed entries, and the delivered messages. Each message also carries the
+// receiver's log length just before it arrived, which a real monitor could only
+// get with a probe inside the node.
 type Tick struct {
 	// per node: role, term, vote, commit, last index, up, restarted
 	N [][7]uint64 `json:"n"`
@@ -45,6 +48,7 @@ type Trace struct {
 	Fired     bool   `json:"fired"`      // the fault changed something
 	FaultTick int    `json:"fault_tick"` // first tick it did, or -1
 	Ticks     []Tick `json:"ticks"`
+	faulted   int    // restarts that lost state, for the tests
 }
 
 type restart struct {
@@ -65,11 +69,14 @@ func b2u(b bool) uint64 {
 	return 0
 }
 
-func leader(net *testsim.Network) uint64 {
+type outage struct{ back, restart int }
+
+// leader is the leader with the highest term among the nodes that are up.
+func leader(net *testsim.Network, down map[uint64]outage) uint64 {
 	var best, term uint64
 	for id := uint64(1); id <= nodes; id++ {
 		n := net.Nodes[id]
-		if n.Role() == raft.Leader && n.Term() >= term {
+		if _, off := down[id]; !off && n.Role() == raft.Leader && n.Term() >= term {
 			best, term = id, n.Term()
 		}
 	}
@@ -106,11 +113,11 @@ func run(seed int64, kind string, ticks int) Trace {
 	}
 	first := ids[sched.Intn(nodes)]
 
-	bad := fault.Intn(len(restarts))        // which restart loses state
-	lose := 1 + fault.Intn(8)               // entries lost by lost_tail
-	victim := ids[fault.Intn(nodes)]        // the lying or corrupted node
-	from := 60 + fault.Intn(ticks-180)      // message fault window
-	until := from + 60 + fault.Intn(100)    //
+	bad := fault.Intn(len(restarts))     // which restart loses state
+	lose := 1 + fault.Intn(8)            // entries lost by lost_tail
+	victim := ids[fault.Intn(nodes)]     // the lying or corrupted node
+	from := 60 + fault.Intn(ticks-180)   // message fault window
+	until := from + 60 + fault.Intn(100) //
 
 	tr := Trace{Seed: seed, Kind: kind, FaultTick: -1}
 	fired := func(t int) {
@@ -119,8 +126,15 @@ func run(seed int64, kind string, ticks int) Trace {
 		}
 	}
 
-	down := map[uint64]int{} // node -> tick it restarts
-	var seen [nodes + 1]uint64
+	down := map[uint64]outage{}                  // nodes that are off, and which restart put them there
+	var reported [nodes + 1]map[uint64][2]uint64 // committed index -> term, checksum
+	for i := range reported {
+		reported[i] = map[uint64][2]uint64{}
+	}
+	isDown := func(id uint64) bool {
+		_, off := down[id]
+		return off
+	}
 	net.Campaign(first)
 
 	for t := 0; t < ticks; t++ {
@@ -129,34 +143,40 @@ func run(seed int64, kind string, ticks int) Trace {
 			r := &restarts[i]
 			if t == r.at {
 				if r.toLeader {
-					if l := leader(net); l != 0 {
+					if l := leader(net, down); l != 0 {
 						r.node = l
 					}
 				}
-				down[r.node] = t + r.down
+				down[r.node] = outage{t + r.down, i}
 			}
-			if back, ok := down[r.node]; ok && t == back && t >= r.at {
-				delete(down, r.node)
-				restarted[r.node] = true
-				seen[r.node] = 0
-				old := net.Nodes[r.node]
-				term, vote := old.Term(), old.VotedFor()
-				entries := append([]raft.Entry(nil), old.Entries()[1:]...)
-				fresh := raft.New(raft.Config{ID: r.node, Peers: ids,
-					ElectionTick: electionTick, HeartbeatTick: heartbeatTick})
-				if i == bad && kind == "amnesia" {
-					if term > 0 {
-						fired(t)
-					}
-				} else {
-					if i == bad && kind == "lost_tail" && len(entries) > 0 {
-						entries = entries[:max(0, len(entries)-lose)]
-						fired(t)
-					}
-					fresh.Restore(term, vote, entries)
+		}
+		for _, id := range ids {
+			o, off := down[id]
+			if !off || o.back != t {
+				continue
+			}
+			delete(down, id)
+			restarted[id] = true
+			clear(reported[id])
+			old := net.Nodes[id]
+			term, vote := old.Term(), old.VotedFor()
+			entries := append([]raft.Entry(nil), old.Entries()[1:]...)
+			fresh := raft.New(raft.Config{ID: id, Peers: ids,
+				ElectionTick: electionTick, HeartbeatTick: heartbeatTick})
+			if o.restart == bad && kind == "amnesia" {
+				if term > 0 {
+					tr.faulted++
+					fired(t)
 				}
-				net.Nodes[r.node] = fresh
+			} else {
+				if o.restart == bad && kind == "lost_tail" && len(entries) > 0 {
+					entries = entries[:max(0, len(entries)-lose)]
+					tr.faulted++
+					fired(t)
+				}
+				fresh.Restore(term, vote, entries)
 			}
+			net.Nodes[id] = fresh
 		}
 
 		// Links are rebuilt each tick from the nodes that are down and the
@@ -182,15 +202,18 @@ func run(seed int64, kind string, ticks int) Trace {
 		}
 
 		if sched.Float64() < 0.35 {
-			if l := leader(net); l != 0 {
+			if l := leader(net, down); l != 0 {
 				net.Propose(l, fmt.Sprintf("k%d=%d", sched.Intn(16), t))
 			}
 		}
 
 		tk := Tick{C: [][4]uint64{}, M: [][11]uint64{}}
-		net.AdvanceTapped(func(m *raft.Message) {
+		net.AdvanceTapped(isDown, func(m *raft.Message) {
 			inWindow := t >= from && t < until
-			if inWindow && kind == "false_ack" && m.Type == raft.MsgAppResp && m.From == victim && !m.Reject {
+			// Only a leader of the same term reads a reply.
+			to := net.Nodes[m.To]
+			if inWindow && kind == "false_ack" && m.Type == raft.MsgAppResp && m.From == victim && !m.Reject &&
+				to.Role() == raft.Leader && to.Term() == m.Term {
 				// Claim more entries than it has, up to what the leader has.
 				lie := min(m.Match+1+uint64(fault.Intn(4)), net.Nodes[m.To].LastIndex())
 				if lie > m.Match && lie > net.Nodes[victim].LastIndex() {
@@ -207,9 +230,6 @@ func run(seed int64, kind string, ticks int) Trace {
 						d[0] ^= 1
 						es[i].Data = d
 						m.Entries = es
-						if es[i].Index > net.Nodes[victim].LastIndex() {
-							fired(t)
-						}
 						break
 					}
 				}
@@ -221,18 +241,27 @@ func run(seed int64, kind string, ticks int) Trace {
 
 		for _, id := range ids {
 			n := net.Nodes[id]
-			_, isDown := down[id]
 			tk.N = append(tk.N, [7]uint64{uint64(n.Role()), n.Term(), n.VotedFor(),
-				n.Committed(), n.LastIndex(), b2u(!isDown), b2u(restarted[id])})
+				n.Committed(), n.LastIndex(), b2u(!isDown(id)), b2u(restarted[id])})
 			// With a fault, commit can pass the end of a truncated log.
 			top := min(n.Committed(), n.LastIndex())
-			for _, e := range n.CommittedEntries(seen[id]) {
-				if e.Index > top {
-					break
+			for _, e := range n.Entries() {
+				if e.Index == 0 || e.Index > top {
+					continue
 				}
-				tk.C = append(tk.C, [4]uint64{id, e.Index, e.Term, uint64(crc32.ChecksumIEEE(e.Data))})
+				// Report an entry once, and again if the node ever rewrites it.
+				v := [2]uint64{e.Term, uint64(crc32.ChecksumIEEE(e.Data))}
+				if reported[id][e.Index] != v {
+					reported[id][e.Index] = v
+					tk.C = append(tk.C, [4]uint64{id, e.Index, v[0], v[1]})
+					// Every command starts with 'k', so 'j' is a changed one.
+					// The fault counts once it is committed: before that
+					// nothing in the trace shows it.
+					if len(e.Data) > 0 && e.Data[0] == 'k'^1 {
+						fired(t)
+					}
+				}
 			}
-			seen[id] = max(seen[id], top)
 		}
 		tr.Ticks = append(tr.Ticks, tk)
 	}

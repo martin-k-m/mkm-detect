@@ -1,3 +1,4 @@
+import gzip
 import os
 
 import numpy as np
@@ -46,6 +47,18 @@ def test_each_rule_fires(rule, ticks):
     assert rule in broken(*ticks)
 
 
+def test_new_leader_one_entry_short_is_seen_despite_its_empty_entry():
+    log = tick(c=[[1, 3, 1, 7]])
+    assert "leader_missing_committed_entries" in broken(log, tick({1: dict(role=2, term=2, last=3)}))
+    assert "leader_missing_committed_entries" not in broken(log, tick({1: dict(role=2, term=2, last=4)}))
+
+
+def test_commit_needs_a_majority():
+    two = {0: dict(last=3, commit=3), 1: dict(last=3)}
+    assert "committed_without_a_majority" in broken(tick(two))
+    assert "committed_without_a_majority" not in broken(tick(two | {2: dict(last=3)}))
+
+
 def test_rejected_ack_is_not_a_lie():
     assert broken(tick(m=[[APP_RESP, 2, 1, 1, 0, 0, 0, 9, 1, 0, 0]])) == set()
 
@@ -78,10 +91,20 @@ def test_features_shape_and_checksum_flag():
     assert x[1, flag, 1] == 1 and x[:, flag].sum() == 1
 
 
+def test_receiver_log_length_features():
+    shrunk = [3, 1, 2, 1, 0, 0, 0, 0, 0, 0, 1]  # node 2 held 1 entry when this arrived
+    grown = [3, 1, 2, 1, 0, 0, 0, 0, 0, 0, 9]
+    x = featurize([tick({1: dict(last=4)}), tick({1: dict(last=4)}, m=[shrunk, grown])])
+    low, high = FEATURES.index("len_low"), FEATURES.index("len_high")
+    assert x[1, low, 1] < 0 < x[1, high, 1]
+    assert x[0, low, 1] == 0 and x[0, high, 1] == 0
+
+
 def test_splits_are_disjoint_ordered_and_sized():
     names = [split_of(s, 4000) for s in range(4000)]
-    assert [names.count(n) for n in ("train", "val", "test")] == [2400, 600, 1000]
-    assert names == sorted(names, key=("train", "val", "test").index)
+    order = ("train", "val", "unused", "test")
+    assert [names.count(n) for n in order] == [1920, 480, 800, 800]
+    assert names == sorted(names, key=order.index)
 
 
 def test_model_ignores_node_order():
@@ -104,12 +127,15 @@ def test_metrics():
 
 @pytest.mark.skipif("TRACES" not in os.environ, reason="run through run.sh to check real traces")
 def test_real_healthy_runs_break_no_rule_and_traces_are_unique():
+    """Only train and validation seeds: the rules' false alarms on test are measured."""
+    with gzip.open(os.environ["TRACES"], "rt") as f:
+        total = sum(1 for _ in f)
     seen, healthy = set(), 0
     for trace in read_traces(os.environ["TRACES"]):
         key = hash(str(trace["ticks"]))
         assert key not in seen, "two seeds gave the same trace"
         seen.add(key)
-        if trace["kind"] == "healthy":
+        if trace["kind"] == "healthy" and split_of(trace["seed"], total) in ("train", "val"):
             healthy += 1
             assert violations(trace["ticks"]) == [], trace["seed"]
     assert healthy > 0

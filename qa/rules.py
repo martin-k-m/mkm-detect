@@ -12,6 +12,7 @@ def violations(ticks) -> list[tuple[int, str, int]]:
     leaders = {}  # term -> node
     committed = {}  # index -> (term, checksum)
     max_last = [0] * NODES
+    reported_commit = 0
     held = {}  # (node, term) -> longest log seen while the node was in that term
     for t, tick in enumerate(ticks):
         state = tick["n"]
@@ -27,7 +28,8 @@ def violations(ticks) -> list[tuple[int, str, int]]:
                 if leaders.setdefault(term, node) != node:
                     found.append((t, "two_leaders_in_one_term", node))
                 new = prev is None or prev[i][0] != LEADER or prev[i][1] != term
-                if new and last < top_committed:
+                # A new leader has already added its own empty entry here.
+                if new and last - 1 < top_committed:
                     found.append((t, "leader_missing_committed_entries", node))
             if prev is None:
                 continue
@@ -60,6 +62,13 @@ def violations(ticks) -> list[tuple[int, str, int]]:
             typ, src, term, match, reject = m[0], m[1], m[3], m[7], m[8]
             if typ == APP_RESP and not reject and match > held.get((src - 1, term), max_last[src - 1]):
                 found.append((t, "acked_entries_it_never_had", src))
+        # A committed index must be within the log of a majority. This compares
+        # lengths only: it cannot see which entries those logs hold.
+        high = max(s[3] for s in state)
+        if high > reported_commit and sum(s[4] >= high for s in state) <= NODES // 2:
+            reported_commit = high
+            node = 1 + max(range(NODES), key=lambda i: state[i][3])
+            found.append((t, "committed_without_a_majority", node))
         for node, index, term, checksum in tick["c"]:
             if committed.setdefault(index, (term, checksum)) != (term, checksum):
                 found.append((t, "committed_entries_disagree", node))

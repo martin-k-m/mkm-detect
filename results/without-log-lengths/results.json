@@ -1,0 +1,152 @@
+{
+  "runs_generated": 5000,
+  "runs_dropped_fault_did_nothing": 206,
+  "runs_on_unused_seeds": 957,
+  "inputs_the_models_did_not_get": [
+    "len_low",
+    "len_high"
+  ],
+  "split": {
+    "train": {
+      "runs": 2303,
+      "faulty": 1103
+    },
+    "val": {
+      "runs": 580,
+      "faulty": 280
+    },
+    "test": {
+      "runs": 954,
+      "faulty": 454
+    }
+  },
+  "detectors": {
+    "rules": {
+      "recall": 0.9537444933920705,
+      "precision": 1.0,
+      "false_alarm_rate": 0.0,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.8055555555555556,
+      "recall_lost_tail": 1.0,
+      "strict_recall": 0.9537444933920705,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.8055555555555556,
+      "strict_recall_lost_tail": 1.0,
+      "auc": 0.9768722466960352
+    },
+    "logreg": {
+      "recall": 0.9052863436123348,
+      "precision": 0.9319727891156463,
+      "false_alarm_rate": 0.06,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.7129629629629629,
+      "recall_lost_tail": 0.904,
+      "auc": 0.955,
+      "strict_recall": 0.08590308370044053,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 0.272,
+      "strict_recall_corrupt_entry": 0.03125,
+      "strict_recall_false_ack": 0.009259259259259259,
+      "strict_recall_lost_tail": 0.008
+    },
+    "cnn": {
+      "recall": 0.9933920704845814,
+      "precision": 0.9351322483689696,
+      "false_alarm_rate": 0.06266666666666666,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.9814814814814814,
+      "recall_lost_tail": 0.992,
+      "auc": 0.9966431718061673,
+      "strict_recall": 0.9698972099853157,
+      "strict_false_alarm_rate": 0.0013333333333333333,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 0.9965277777777778,
+      "strict_recall_false_ack": 0.8950617283950617,
+      "strict_recall_lost_tail": 0.984
+    }
+  },
+  "rules_fired_on_test": {
+    "healthy": [],
+    "amnesia": [
+      "committed_entries_disagree",
+      "committed_without_a_majority",
+      "leader_missing_committed_entries",
+      "log_shorter_after_restart",
+      "term_went_back",
+      "vote_changed_in_term"
+    ],
+    "lost_tail": [
+      "committed_without_a_majority",
+      "log_shorter_after_restart"
+    ],
+    "false_ack": [
+      "acked_entries_it_never_had",
+      "committed_entries_disagree",
+      "committed_without_a_majority",
+      "leader_missing_committed_entries"
+    ],
+    "corrupt_entry": [
+      "committed_entries_disagree"
+    ]
+  },
+  "cnn_each_training_seed": [
+    {
+      "recall": 0.9911894273127754,
+      "precision": 0.9473684210526315,
+      "false_alarm_rate": 0.05,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.9722222222222222,
+      "recall_lost_tail": 0.992,
+      "auc": 0.9957444933920705,
+      "strict_recall": 0.9691629955947136,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.8888888888888888,
+      "strict_recall_lost_tail": 0.984
+    },
+    {
+      "recall": 0.9955947136563876,
+      "precision": 0.9281314168377823,
+      "false_alarm_rate": 0.07,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.9907407407407407,
+      "recall_lost_tail": 0.992,
+      "auc": 0.9975991189427312,
+      "strict_recall": 0.9845814977973568,
+      "strict_false_alarm_rate": 0.004,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 1.0,
+      "strict_recall_false_ack": 0.9444444444444444,
+      "strict_recall_lost_tail": 0.992
+    },
+    {
+      "recall": 0.9933920704845814,
+      "precision": 0.9298969072164949,
+      "false_alarm_rate": 0.068,
+      "recall_amnesia": 1.0,
+      "recall_corrupt_entry": 1.0,
+      "recall_false_ack": 0.9814814814814815,
+      "recall_lost_tail": 0.992,
+      "auc": 0.9965859030837004,
+      "strict_recall": 0.9559471365638766,
+      "strict_false_alarm_rate": 0.0,
+      "strict_recall_amnesia": 1.0,
+      "strict_recall_corrupt_entry": 0.9895833333333334,
+      "strict_recall_false_ack": 0.8518518518518519,
+      "strict_recall_lost_tail": 0.976
+    }
+  ],
+  "flagged_after_removing_the_fault": {
+    "rules": 0.0,
+    "logreg": 0.05066079295154185,
+    "cnn": 0.06681350954478708
+  }
+}
