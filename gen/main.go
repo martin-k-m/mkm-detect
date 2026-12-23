@@ -39,6 +39,14 @@ type Tick struct {
 	// delivered: type, from, to, term, log index, log term, commit, match, reject,
 	// entries, and the receiver's log length just before delivery
 	M [][11]uint64 `json:"m"`
+	// sent: the same first ten fields for every message a node sent, including
+	// ones the network then lost or has not delivered yet
+	S [][10]uint64 `json:"s"`
+}
+
+func record(m *raft.Message) [10]uint64 {
+	return [10]uint64{uint64(m.Type), m.From, m.To, m.Term, m.LogIndex,
+		m.LogTerm, m.Commit, m.Match, b2u(m.Reject), uint64(len(m.Entries))}
 }
 
 // Trace is one run. Only Ticks may be used as model input.
@@ -46,7 +54,7 @@ type Trace struct {
 	Seed      int64  `json:"seed"`
 	Kind      string `json:"kind"`
 	Fired     bool   `json:"fired"`      // the fault changed something
-	FaultTick int    `json:"fault_tick"` // first tick it did, or -1
+	FaultTick int    `json:"fault_tick"` // first tick it showed, or -1
 	Ticks     []Tick `json:"ticks"`
 	faulted   int    // restarts that lost state, for the tests
 }
@@ -120,11 +128,18 @@ func run(seed int64, kind string, ticks int) Trace {
 	until := from + 60 + fault.Intn(100) //
 
 	tr := Trace{Seed: seed, Kind: kind, FaultTick: -1}
-	fired := func(t int) {
-		if !tr.Fired {
-			tr.Fired, tr.FaultTick = true, t
+	// shown marks the first tick the fault is visible in the trace. fired also
+	// marks that it reached another node or lost state.
+	shown := func(t int) {
+		if tr.FaultTick < 0 {
+			tr.FaultTick = t
 		}
 	}
+	fired := func(t int) {
+		shown(t)
+		tr.Fired = true
+	}
+	lies := map[[3]uint64]bool{} // receiver, term, claimed match
 
 	down := map[uint64]outage{}                  // nodes that are off, and which restart put them there
 	var reported [nodes + 1]map[uint64][2]uint64 // committed index -> term, checksum
@@ -207,19 +222,27 @@ func run(seed int64, kind string, ticks int) Trace {
 			}
 		}
 
-		tk := Tick{C: [][4]uint64{}, M: [][11]uint64{}}
+		tk := Tick{C: [][4]uint64{}, M: [][11]uint64{}, S: [][10]uint64{}}
 		net.AdvanceTapped(isDown, func(m *raft.Message) {
 			inWindow := t >= from && t < until
-			// Only a leader of the same term reads a reply.
-			to := net.Nodes[m.To]
-			if inWindow && kind == "false_ack" && m.Type == raft.MsgAppResp && m.From == victim && !m.Reject &&
-				to.Role() == raft.Leader && to.Term() == m.Term {
-				// Claim more entries than it has, up to what the leader has.
+			if inWindow && kind == "false_ack" && m.Type == raft.MsgAppResp && m.From == victim && !m.Reject {
+				// The follower claims more entries than it has, up to what the
+				// leader has.
 				lie := min(m.Match+1+uint64(fault.Intn(4)), net.Nodes[m.To].LastIndex())
 				if lie > m.Match && lie > net.Nodes[victim].LastIndex() {
 					m.Match = lie
-					fired(t)
+					lies[[3]uint64{m.To, m.Term, lie}] = true
+					shown(t)
 				}
+			}
+			tk.S = append(tk.S, record(m))
+		}, func(m *raft.Message) {
+			inWindow := t >= from && t < until
+			// Only a leader of the same term reads a reply.
+			to := net.Nodes[m.To]
+			if m.Type == raft.MsgAppResp && m.From == victim && lies[[3]uint64{m.To, m.Term, m.Match}] &&
+				to.Role() == raft.Leader && to.Term() == m.Term {
+				fired(t)
 			}
 			if inWindow && kind == "corrupt_entry" && m.Type == raft.MsgApp && m.To == victim && fault.Float64() < 0.3 {
 				for i := range m.Entries {
@@ -234,9 +257,11 @@ func run(seed int64, kind string, ticks int) Trace {
 					}
 				}
 			}
-			tk.M = append(tk.M, [11]uint64{uint64(m.Type), m.From, m.To, m.Term, m.LogIndex,
-				m.LogTerm, m.Commit, m.Match, b2u(m.Reject), uint64(len(m.Entries)),
-				net.Nodes[m.To].LastIndex()})
+			var got [11]uint64
+			r := record(m)
+			copy(got[:], r[:])
+			got[10] = net.Nodes[m.To].LastIndex()
+			tk.M = append(tk.M, got)
 		})
 
 		for _, id := range ids {

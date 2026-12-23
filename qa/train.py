@@ -22,11 +22,19 @@ def _rows(path):
         return list(pool.map(_one, f, chunksize=8))
 
 
+# The rule sets compared, and how each is called.
+RULES = {
+    "rules": {},
+    "rules_with_sent_messages": {"sent": True},
+    "rules_with_sent_log_read_late": {"sent": True, "late": 1},
+}
+
+
 def _one(line):
     trace = json.loads(line)
-    found = violations(trace["ticks"])
+    found = [violations(trace["ticks"], **how) for how in RULES.values()]
     return (trace["seed"], trace["kind"], trace["fired"], featurize(trace["ticks"]),
-            len(found), sorted({rule for _, rule, _ in found}))
+            [len(f) for f in found], [sorted({rule for _, rule, _ in f}) for f in found])
 
 
 def stack(rows, drop):
@@ -50,8 +58,8 @@ def load(path, drop=()):
         parts[name] = dict(
             seeds=[r[0] for r in part], kinds=kinds, y=(kinds != "healthy").astype(int),
             x=torch.from_numpy(x), s=np.stack([summarize(a) for a in x]),
-            rules=np.array([r[4] for r in part], dtype=float),
-            broken=[r[5] for r in part],
+            **{name: np.array([r[4][i] for r in part], dtype=float) for i, name in enumerate(RULES)},
+            broken={name: [r[5][i] for r in part] for i, name in enumerate(RULES)},
         )
     unused = sum(split_of(r[0], total) == "unused" for r in rows)
     return parts, total, skipped, unused
@@ -66,7 +74,7 @@ def load_twins(path, test, drop=()):
     assert len(rows) == len(wanted), "twin file does not cover the test seeds"
     x = stack(rows, drop)
     return dict(x=torch.from_numpy(x), s=np.stack([summarize(a) for a in x]),
-                rules=np.array([r[4] for r in rows], dtype=float))
+                **{name: np.array([r[4][i] for r in rows], dtype=float) for i, name in enumerate(RULES)})
 
 
 def evaluate(va, te, val_score, test_score):
@@ -112,22 +120,24 @@ def main():
         "runs_dropped_fault_did_nothing": skipped,
         "runs_on_unused_seeds": unused,
         "inputs_the_models_did_not_get": without,
+        "test_runs_by_kind": {k: int((te["kinds"] == k).sum()) for k in ("healthy", *FAULTS)},
         "split": {k: {"runs": len(p["y"]), "faulty": int(p["y"].sum())} for k, p in parts.items()},
         "detectors": {},
     }
 
     tw = load_twins(args.twins, te, drop) if args.twins else None
     twin_rate = {}
-    flagged = te["rules"] > 0
-    rep = report(te["y"], flagged, te["kinds"])
-    res["detectors"]["rules"] = rep | strictly(rep) | {"auc": auc(te["y"], te["rules"])}
-    res["rules_fired_on_test"] = {
-        kind: sorted({r for k, b in zip(te["kinds"], te["broken"]) if k == kind for r in b})
-        for kind in ("healthy", *FAULTS)
-    }
-
-    if tw:
-        twin_rate["rules"] = float((tw["rules"] > 0).mean())
+    res["rules_fired_on_test"] = {}
+    for name in RULES:
+        flagged = te[name] > 0
+        rep = report(te["y"], flagged, te["kinds"])
+        res["detectors"][name] = rep | strictly(rep) | {"auc": auc(te["y"], te[name])}
+        res["rules_fired_on_test"][name] = {
+            kind: sorted({r for k, b in zip(te["kinds"], te["broken"][name]) if k == kind for r in b})
+            for kind in ("healthy", *FAULTS)
+        }
+        if tw:
+            twin_rate[name] = float((tw[name] > 0).mean())
 
     lr = train_logreg(tr["s"], tr["y"], va["s"], va["y"])
     res["detectors"]["logreg"], cut = evaluate(va, te, lr(va["s"]), lr(te["s"]))
@@ -151,11 +161,12 @@ def main():
 
     # Can a detector catch a kind of fault it never saw in training?
     if not args.no_holdout:
-        res["unseen_fault_recall"] = {"rules": {f: res["detectors"]["rules"]["recall_" + f] for f in FAULTS},
-                                      "logreg": {}, "cnn": {}}
-        res["unseen_fault_false_alarms"] = {
-            "rules": {f: res["detectors"]["rules"]["false_alarm_rate"] for f in FAULTS},
-            "logreg": {}, "cnn": {}}
+        rows = res["detectors"]
+        res["unseen_fault_recall"] = {name: {f: rows[name]["recall_" + f] for f in FAULTS} for name in RULES}
+        res["unseen_fault_false_alarms"] = {name: {f: rows[name]["false_alarm_rate"] for f in FAULTS}
+                                            for name in RULES}
+        for name in ("logreg", "cnn"):
+            res["unseen_fault_recall"][name], res["unseen_fault_false_alarms"][name] = {}, {}
         healthy = te["y"] == 0
         for fault in FAULTS:
             a = subset(tr, tr["kinds"] != fault)
