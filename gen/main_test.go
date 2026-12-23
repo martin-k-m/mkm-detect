@@ -23,6 +23,8 @@ func TestFaultyRunMatchesHealthyRunUntilTheFaultActs(t *testing.T) {
 			end := len(f.Ticks)
 			if f.Fired {
 				fired++
+			}
+			if f.FaultTick >= 0 {
 				end = f.FaultTick
 			}
 			if !reflect.DeepEqual(h.Ticks[:end], f.Ticks[:end]) {
@@ -56,6 +58,24 @@ func TestDownNodeDoesNotChange(t *testing.T) {
 				was, is := tr.Ticks[i-1].N[n], tr.Ticks[i].N[n]
 				if was[5] == 0 && is[5] == 0 && was != is {
 					t.Fatalf("seed %d tick %d: node %d changed while down", seed, i, n+1)
+				}
+			}
+		}
+	}
+}
+
+func TestEveryDeliveredMessageWasSent(t *testing.T) {
+	for _, kind := range []string{"healthy", "false_ack"} {
+		for seed := int64(0); seed < 40; seed++ {
+			sent := map[[10]uint64]bool{}
+			for i, tk := range run(seed, kind, 400).Ticks {
+				for _, m := range tk.S {
+					sent[m] = true
+				}
+				for _, m := range tk.M {
+					if !sent[[10]uint64(m[:10])] {
+						t.Fatalf("%s seed %d tick %d: delivered but never sent: %v", kind, seed, i, m)
+					}
 				}
 			}
 		}

@@ -15,11 +15,11 @@ def node(role=0, term=1, vote=1, commit=0, last=0, up=1, restarted=0):
     return [role, term, vote, commit, last, up, restarted]
 
 
-def tick(changes=None, c=(), m=()):
+def tick(changes=None, c=(), m=(), s=()):
     state = [node() for _ in range(5)]
     for i, kw in (changes or {}).items():
         state[i] = node(**kw)
-    return {"n": state, "c": list(c), "m": list(m)}
+    return {"n": state, "c": list(c), "m": list(m), "s": list(s)}
 
 
 def broken(*ticks):
@@ -57,6 +57,29 @@ def test_commit_needs_a_majority():
     two = {0: dict(last=3, commit=3), 1: dict(last=3)}
     assert "committed_without_a_majority" in broken(tick(two))
     assert "committed_without_a_majority" not in broken(tick(two | {2: dict(last=3)}))
+
+
+def test_sent_replies_catch_a_lie_that_the_log_later_covers():
+    ack = [APP_RESP, 2, 1, 1, 0, 0, 0, 5, 0, 0]
+    ticks = [tick({1: dict(last=3)}, s=[ack]), tick({1: dict(last=5)}, m=[ack + [0]])]
+    assert violations(ticks) == []
+    assert (0, "sent_ack_beyond_log", 2) in violations(ticks, sent=True)
+    # read the log one tick late and the lie has come true
+    assert violations(ticks, sent=True, late=1) == []
+
+
+def test_a_late_check_still_runs_on_the_last_tick():
+    ack = [APP_RESP, 2, 1, 1, 0, 0, 0, 5, 0, 0]
+    got = violations([tick({1: dict(last=3)}, s=[ack])], sent=True, late=1)
+    assert (0, "sent_ack_beyond_log", 2) in got
+
+
+def test_honest_sent_reply_is_not_a_lie():
+    ack = [APP_RESP, 2, 1, 1, 0, 0, 0, 5, 0, 0]
+    assert violations([tick({1: dict(last=5)}, s=[ack])], sent=True) == []
+    # it got the entries, replied, then moved to a later term within one tick
+    later = tick({1: dict(term=2, last=5)}, s=[ack])
+    assert violations([tick({1: dict(last=3)}), later], sent=True) == []
 
 
 def test_rejected_ack_is_not_a_lie():
@@ -137,5 +160,5 @@ def test_real_healthy_runs_break_no_rule_and_traces_are_unique():
         seen.add(key)
         if trace["kind"] == "healthy" and split_of(trace["seed"], total) in ("train", "val"):
             healthy += 1
-            assert violations(trace["ticks"]) == [], trace["seed"]
+            assert violations(trace["ticks"], sent=True) == [], trace["seed"]
     assert healthy > 0

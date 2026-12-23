@@ -5,8 +5,13 @@ from .data import APP_RESP, NODES
 LEADER = 2
 
 
-def violations(ticks) -> list[tuple[int, str, int]]:
-    """Return (tick, rule, node) for every broken property."""
+def violations(ticks, sent=False, late=0) -> list[tuple[int, str, int]]:
+    """Return (tick, rule, node) for every broken property.
+
+    sent adds one rule that reads the replies as they were sent. A reply is sent
+    at the end of a tick, the moment the node's log is read, so the rule is
+    exact. late gives the node that many ticks to catch up before the check, as
+    if the log were read later than the reply was sent."""
     found = []
     prev = None
     leaders = {}  # term -> node
@@ -14,6 +19,7 @@ def violations(ticks) -> list[tuple[int, str, int]]:
     max_last = [0] * NODES
     reported_commit = 0
     held = {}  # (node, term) -> longest log seen while the node was in that term
+    waiting = []  # sent replies not checked yet: (tick to check at, message)
     for t, tick in enumerate(ticks):
         state = tick["n"]
         top_committed = max(committed, default=0)
@@ -69,6 +75,17 @@ def violations(ticks) -> list[tuple[int, str, int]]:
             reported_commit = high
             node = 1 + max(range(NODES), key=lambda i: state[i][3])
             found.append((t, "committed_without_a_majority", node))
+        if sent:
+            waiting += [(t + late, m) for m in tick["s"] if m[0] == APP_RESP and not m[8]]
+        while waiting and (waiting[0][0] <= t or t == len(ticks) - 1):
+            m = waiting.pop(0)[1]
+            src, term, match = m[1], m[3], m[7]
+            bound = held.get((src - 1, term), max_last[src - 1])
+            if state[src - 1][1] != term:
+                # It moved to a later term since.
+                bound = max(bound, state[src - 1][4])
+            if match > bound:
+                found.append((t, "sent_ack_beyond_log", src))
         for node, index, term, checksum in tick["c"]:
             if committed.setdefault(index, (term, checksum)) != (term, checksum):
                 found.append((t, "committed_entries_disagree", node))

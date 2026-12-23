@@ -27,8 +27,9 @@ def main():
                 if s[0] == 2 and (i + 1, s[1]) not in announced:
                     announced.add((i + 1, s[1]))
                     print(f"  tick {t:3d}: node {i + 1} is leader for term {s[1]}")
-        found = violations(ticks)
-        print(f"  rules: {len(found)} violations")
+        print(f"  rules on delivered messages only: {len(violations(ticks))} violations")
+        found = violations(ticks, sent=True)
+        print(f"  rules with sent replies too: {len(found)} violations")
         first = {}
         for t, rule, node in found:
             first.setdefault(rule, (t, node))
