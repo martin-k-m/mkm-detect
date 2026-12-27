@@ -18,7 +18,13 @@ def main():
     args = ap.parse_args()
     for trace in read_traces(args.trace):
         ticks = trace["ticks"]
-        print(f"seed {trace['seed']}: injected = {trace['kind']}, first effect at tick {trace['fault_tick']}")
+        if trace["kind"] == "healthy":
+            what = "nothing (a healthy run)"
+        elif not trace["fired"]:
+            what = f"{trace['kind']}, which changed nothing in this run"
+        else:
+            what = f"{trace['kind']}, first effect at tick {trace['fault_tick']}"
+        print(f"seed {trace['seed']}: injected = {what}")
         announced = set()  # a cut-off old leader keeps calling itself leader
         for t, tick in enumerate(ticks):
             for i, s in enumerate(tick["n"]):
@@ -38,6 +44,7 @@ def main():
         try:
             saved = torch.load(args.model, weights_only=True)
         except FileNotFoundError:
+            print(f"  cnn: no verdict, there is no model at {args.model}. ./run.sh trains one.")
             continue
         x = torch.from_numpy(featurize(ticks))[None]
         net = Net(x.shape[2])
