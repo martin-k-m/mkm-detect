@@ -146,7 +146,8 @@ A later review found a second labelling bug: a lie lost on the way could still c
 - Faulty runs where the fault changed nothing (428 of 3000) are dropped.
 - The rules and the model inputs were both designed knowing the four faults. "Left out of training" only means the fitted weights did not see it.
 - The CNN was not given the sent messages.
-- The model that `show` uses is the first of the six trainings, which was the weakest.
+- The model that `show` uses is the first of the six trainings, which was the weakest in the committed results.
+- The CNN numbers do not reproduce exactly. A rerun on 26 December 2026 with the same data and package versions, on 3 threads, caught 87.5% (82.9% to 91.5%) instead of 88.5%, and the first training was no longer the weakest. The rules and logistic regression numbers came out the same.
 - The log length probe is inside information. Without it the CNN scored about the same (89.4%), see `results/without-log-lengths/`. The rules were not tested without it.
 - The strict setting hangs on the single highest-scoring healthy validation run, so it is noisy.
 - Network size, learning rate and epochs were set by hand, not searched.
