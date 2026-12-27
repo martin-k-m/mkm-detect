@@ -44,9 +44,10 @@ def panel(y, title, value):
 
 def main():
     r = json.loads((ROOT / "results/results.json").read_text())
+    rate = {name: r["detectors"][name]["false_alarm_rate"] * 100 for name, _, _ in SERIES}
     body = [text(20, 28, "Share of faulty runs caught, by kind of fault", 18, weight=700),
-            text(20, 48, "Test runs. The two models allow about 5 false alarms per 100 healthy runs; "
-                         "the rules give none.", 12, "#666666")]
+            text(20, 48, f"Test runs. False alarms per 100 healthy runs: rules {rate['rules']:.0f}, "
+                         f"CNN {rate['cnn']:.1f}, logistic regression {rate['logreg']:.1f}.", 12, "#666666")]
     x = 20
     for _, label, colour in SERIES:
         body.append(f'<rect x="{x}" y="62" width="12" height="12" rx="3" fill="{colour}"/>')

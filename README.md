@@ -2,6 +2,8 @@
 
 mkm-detect looks for faulty runs of [mkm-raft](https://github.com/martin-k-m/mkm-raft), a Raft key-value store formerly named quorum, in event traces made by the store's own deterministic simulator. It compares a small PyTorch model with two plain baselines: hand-written rules and logistic regression.
 
+**Everything here is simulated.** The network, the lost and delayed messages, the restarts and all four faults are made by this repo's generator. Nothing comes from a real cluster.
+
 ## Measured result
 
 **The rules win, and they are what I would ship.** From delivered messages they catch 90.8% of faulty runs with no false alarms. Reading replies as they are sent, they catch all of them, though that perfect score is built into the simulator. The CNN catches 88.5% with about 5 false alarms per 100 healthy runs (83.1% to 92.4% over six trainings). Before its inputs were scaled, one training in six failed badly and the average was 80.0%.
@@ -18,7 +20,9 @@ Drawn by `python3 tools/chart.py` from `results/results.json`.
     ./run.sh test       # Go and Python tests only, on 400 runs; CI runs this on every pull request
     ./run.sh show 5086  # one run: here a lying follower that only the sent replies reveal
 
-Needs git, Go 1.24+ and [uv](https://docs.astral.sh/uv/). PyTorch is the CPU build. No GPU and no downloaded data.
+Needs bash, git, Go 1.24+ and [uv](https://docs.astral.sh/uv/). PyTorch is the CPU build. No GPU and no dataset to download: the first run fetches the store's code, and uv fetches the Python packages.
+
+`show` prints the rules' findings on a fresh clone. It also prints a CNN verdict once `./run.sh` has trained a model: the model file is not in the repo.
 
 Claude Code helped build this project, under Martin Muskov's direction.
 
